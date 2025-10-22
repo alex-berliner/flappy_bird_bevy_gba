@@ -6,6 +6,17 @@
 use bevy::prelude::*;
 use bevy_mod_gba::prelude::*;
 use log::info;
+use bevy::{
+    app::PanicHandlerPlugin,
+    diagnostic::{DiagnosticsPlugin, FrameCountPlugin},
+    input::{
+        InputSystem,
+        gamepad::{gamepad_connection_system, gamepad_event_processing_system},
+    },
+    prelude::*,
+    state::app::StatesPlugin,
+    time::TimePlugin,
+};
 
 /// Main entry point.
 #[expect(unsafe_code)]
@@ -14,15 +25,43 @@ pub extern "C" fn main() -> ! {
     let mut app = App::new();
     app.add_plugins(AgbPlugin);
     app.add_systems(Update, log_player_position);
+    // `DefaultPlugins` includes `InputPlugin` which is problematic on the GameBoy Advance. See below.
+    app.add_plugins((
+        // PanicHandlerPlugin,
+        // TaskPoolPlugin::default(),
+        // FrameCountPlugin,
+        // currently needed for logging, why?
+        TimePlugin,
+        // TransformPlugin,
+        // DiagnosticsPlugin,
+        // StatesPlugin,
+    ));
+    app.add_systems(
+        PreUpdate,
+        (
+            gamepad_connection_system,
+            gamepad_event_processing_system.after(gamepad_connection_system),
+        )
+        .in_set(InputSystem),
+    );
+
+    app.add_systems(FixedUpdate, control_player);
     app.run();
 
     loop {}
 }
 
-// #[derive(Component)]
-// #[require(Gravity, Jumps, Velocity, Transform)]
-// struct Player;
-
 fn log_player_position() {
     info!("bleep bloop");
+}
+
+
+fn control_player(
+    // player: Single<(&mut Velocity, &mut Jumps), With<Player>>,
+    gamepad: Single<&Gamepad>,
+    // noise: ResMut<Noise>,
+) {
+    if gamepad.pressed(GamepadButton::DPadLeft) {
+        info!("left!");
+    }
 }
