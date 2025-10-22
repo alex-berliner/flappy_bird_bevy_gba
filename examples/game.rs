@@ -32,6 +32,31 @@ use bevy::{
 use bevy_mod_gba::{AgbSoundPlugin, Sprite, SpriteHandles, Video, prelude::*};
 use log::info;
 
+#[derive(Component)]
+#[require(Gravity, Jumps, Velocity, Transform)]
+struct Player;
+
+#[derive(Component, Default)]
+#[require(Velocity)]
+struct Gravity;
+
+#[derive(Component, Default)]
+#[require(Transform)]
+struct Velocity {
+    x: f32,
+    y: f32,
+}
+
+#[derive(Component, Default)]
+struct Jumps {
+    current: u8,
+    max: u8,
+}
+
+struct Sprites {
+    player: Sprite,
+}
+
 /// Main entry point.
 #[expect(unsafe_code)]
 #[unsafe(export_name = "main")]
@@ -74,8 +99,8 @@ pub extern "C" fn main() -> ! {
 
     // Unfortunately, we currently don't have a first-party abstraction for assets or rendering.
     // This means getting assets, and rendering them must be done somewhat manually.
-    app.init_non_send_resource::<Option<Sprites>>()
-        .add_systems(Startup, (setup_video, load_sprites).chain());
+    app.init_non_send_resource::<Option<Sprites>>();
+    app.add_systems(Startup, (setup_video, load_sprites).chain());
 
     // This is our game logic and is entirely independent of the platform we're targeting.
     app.add_systems(Startup, spawn_player.after(load_sprites))
@@ -91,7 +116,7 @@ pub extern "C" fn main() -> ! {
                 clamp_player_to_screen,
                 reset_jumps,
             )
-                .chain(),
+        .chain(),
         );
 
     app.run();
@@ -126,10 +151,6 @@ fn load_sprites(
     *sprites = Some(Sprites { player });
 }
 
-struct Sprites {
-    player: Sprite,
-}
-
 fn log_player_position(player: Single<&Transform, With<Player>>) {
     info!(
         "Player: ({}, {})",
@@ -137,31 +158,10 @@ fn log_player_position(player: Single<&Transform, With<Player>>) {
     );
 }
 
-#[derive(Component)]
-#[require(Gravity, Jumps, Velocity, Transform)]
-struct Player;
-
-#[derive(Component, Default)]
-#[require(Velocity)]
-struct Gravity;
-
-#[derive(Component, Default)]
-#[require(Transform)]
-struct Velocity {
-    x: f32,
-    y: f32,
-}
-
-#[derive(Component, Default)]
-struct Jumps {
-    current: u8,
-    max: u8,
-}
-
 fn spawn_player(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     commands.spawn((
-        Transform::from_xyz(98., 128., 0.),
+        Transform::from_xyz(100., 0., 0.),
         sprites.player.clone(),
         Player,
         Jumps {
