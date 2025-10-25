@@ -31,6 +31,22 @@ use bevy::{
 };
 use bevy_mod_gba::{AgbSoundPlugin, Sprite, SpriteHandles, Video, prelude::*};
 use log::info;
+
+//BIRD
+const ASSET_SCALE: f32 = 4.0;
+const FLAP_FORCE: f32 = 500./10.;
+const GRAVITY: f32 = 2000./10.;
+const VELOCITY_TO_ROTATION_RATIO: f32 = 7.5;
+//OBSTACLE
+const OBSTACLE_AMOUNT: i32 = 5;
+const OBSTACLE_WIDTH: f32 = 32.;
+const OBSTACLE_HEIGHT: f32 = 144.;
+const OBSTACLE_VERTICAL_OFFSET: f32 = 30.;
+const OBSTACLE_GAP_SIZE: f32 = 40.;
+const OBSTACLE_SPACING: f32 = 60.;
+const OBSTACLE_SCROLL_SPEED: f32 = 150.;
+const OBSTACLE_MIDPOINT : f32 =  (OBSTACLE_HEIGHT / 2. + OBSTACLE_GAP_SIZE) * ASSET_SCALE;
+
 #[derive(Component)]
 #[require(Gravity, Jumps, Velocity, Transform)]
 struct Player;
@@ -55,6 +71,22 @@ struct Jumps {
 struct Sprites {
     player: Sprite,
 }
+
+// #[derive(Component)]
+// struct Bird {
+//     pub velocity: f32,
+// }
+#[derive(Component)]
+struct Obstacle {
+    pipe_direction: f32,
+}
+
+// // one time load information handle
+// #[derive(Resource)]
+// pub struct GameManager {
+//     pub pipe_image: Handle<Image>,
+//     pub window_dimensions: Vec2,
+// }
 
 #[derive(Component)]
 struct Bird {
@@ -99,10 +131,10 @@ pub extern "C" fn main() -> ! {
     app.add_systems(FixedUpdate, (
             control_player,
             // flip_player_sprite,
-            apply_gravity,
-            apply_friction,
-            apply_velocity,
-            clamp_player_to_screen,
+            // apply_gravity,
+            // apply_friction,
+            // apply_velocity,
+            // clamp_player_to_screen,
             // reset_jumps,
     ));
 
@@ -114,6 +146,7 @@ pub extern "C" fn main() -> ! {
 fn spawn_player(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     commands.spawn((
+        Bird { velocity: 0. },
         Transform::from_xyz(100.,0.,0.),
         sprites.player.clone(),
         Player,
@@ -136,11 +169,8 @@ fn load_sprites(
     static HERO: &agb::display::object::Tag = GRAPHICS.tags().get("Hero");
 
     let vram = loader.get_vram_sprite(HERO.sprite(0));
-
     let handle = handles.add(vram);
-
     let player = Sprite::new(handle);
-
     *sprites = Some(Sprites { player });
 }
 
@@ -170,47 +200,39 @@ fn log_player_position(
 }
 
 fn control_player(
-    player: Single<(&mut Transform, &mut Jumps), With<Player>>,
+    player: Single<(&mut Transform, &mut Bird), With<Player>>,
     time: Res<Time>,
     gamepad: Single<&Gamepad>,
     // noise: ResMut<Noise>,
 ) {
     // player.
-    let (mut transform, mut jumps) = player.into_inner();
-    if gamepad.pressed(GamepadButton::DPadLeft) {
-        transform.translation.x -= 1.;
-        // velocity.x -= 1.;
-        // info!("left!");
-        info!("{:?} {:?}", time.delta_secs(), time.elapsed());
+    let (mut transform, mut bird) = player.into_inner();
+    // coordinates start from 0,0 in the top left
+    if gamepad.pressed(GamepadButton::DPadUp) {
+        // this will push the bird "downwards" since going positive the Y
+        // brings the object lower. this is incorrect
+        // however after subtracting the velocity from the translation, this
+        // makes sense to be positive
+        bird.velocity = FLAP_FORCE;
     }
-    if gamepad.pressed(GamepadButton::DPadRight) {
-        transform.translation.x += 1.;
-        // velocity.x -= 1.;
-        // info!("left!");
-        info!("{:?} {:?}", time.delta_secs(), time.elapsed());
-    }
-}
-
-fn apply_gravity(mut entities: Query<&mut Velocity, With<Gravity>>) {
-    for mut velocity in &mut entities {
-        velocity.y = (velocity.y + 0.4).clamp(-20., 20.);
-    }
-}
-
-fn apply_friction(mut entities: Query<&mut Velocity>) {
-    for mut velocity in &mut entities {
-        velocity.x = velocity.x / 2.
-    }
-}
-
-fn apply_velocity(mut entities: Query<(&mut Transform, &Velocity)>) {
-    for (mut transform, velocity) in &mut entities {
-        transform.translation.x += velocity.x;
-        transform.translation.y += velocity.y;
-    }
-}
-
-fn clamp_player_to_screen(mut player: Single<&mut Transform, With<Player>>) {
-    player.translation.x = player.translation.x.clamp(0., 208.);
-    player.translation.y = player.translation.y.clamp(0., 128.);
+    // gravity is (currently) positive, which means that it will add to the Y
+    // position every frame, which moves the object down. this is correct
+    bird.velocity -= time.delta_secs() * GRAVITY;
+    // it doesn't seems intuitive that we should be subtracting the velocity
+    // from the translation. i think the other variables should be devised so
+    // that this adds. so now when the velocity is negative, the bird will move
+    // up. i actually don't like this. it may be better to subtract since it's
+    // less intutive to maintain negative units all over the place
+    transform.translation.y -= bird.velocity * time.delta_secs();
+    info!("V: {:>5.2} T: {:>5.2}", bird.velocity, transform.translation.y);
+    // transform.rotation = Quat::from_axis_angle(
+    //     Vec3::Z,
+    //     f32::clamp(bird.velocity / VELOCITY_TO_ROTATION_RATIO, -90., 90.).to_radians(),
+    // );
+    // if gamepad.pressed(GamepadButton::DPadRight) {
+    //     transform.translation.x += 1.;
+    //     // velocity.x -= 1.;
+    //     // info!("left!");
+    //     info!("{:?} {:?}", time.delta_secs(), time.elapsed());
+    // }
 }
