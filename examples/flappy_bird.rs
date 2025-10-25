@@ -207,24 +207,11 @@ fn control_player(
 ) {
     // player.
     let (mut transform, mut bird) = player.into_inner();
-    // coordinates start from 0,0 in the top left
     if gamepad.pressed(GamepadButton::DPadUp) {
-        // this will push the bird "downwards" since going positive the Y
-        // brings the object lower. this is incorrect
-        // however after subtracting the velocity from the translation, this
-        // makes sense to be positive
         bird.velocity = FLAP_FORCE;
     }
-    // gravity is (currently) positive, which means that it will add to the Y
-    // position every frame, which moves the object down. this is correct
     bird.velocity -= time.delta_secs() * GRAVITY;
-    // it doesn't seems intuitive that we should be subtracting the velocity
-    // from the translation. i think the other variables should be devised so
-    // that this adds. so now when the velocity is negative, the bird will move
-    // up. i actually don't like this. it may be better to subtract since it's
-    // less intutive to maintain negative units all over the place
     transform.translation.y -= bird.velocity * time.delta_secs();
-    info!("V: {:>5.2} T: {:>5.2}", bird.velocity, transform.translation.y);
     // transform.rotation = Quat::from_axis_angle(
     //     Vec3::Z,
     //     f32::clamp(bird.velocity / VELOCITY_TO_ROTATION_RATIO, -90., 90.).to_radians(),
