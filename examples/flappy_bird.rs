@@ -160,6 +160,7 @@ pub extern "C" fn main() -> ! {
     app.init_non_send_resource::<Option<Sprites>>();
     app.add_systems(Startup, (setup_video, load_sprites).chain());
     app.add_systems(Startup, spawn_player.after(load_sprites));
+    app.add_systems(Startup, spawn_pipe.after(load_sprites));
 
     app.add_systems(Startup, setup_level);
     app.add_systems(FixedUpdate, (
@@ -174,7 +175,33 @@ pub extern "C" fn main() -> ! {
 
 fn spawn_pipe(mut commands: Commands,
               sprites: NonSend<Option<Sprites>>) {
-
+    let sprites = sprites.as_ref().unwrap();
+    let pipe_parent = commands.spawn((
+        Transform::from_xyz(50.,50.,0.),
+    )).id();
+    let pipe_sprites = vec![
+        commands.spawn((
+            sprites.pipe_sprites.top_left.clone(),
+            Transform::from_xyz(0.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.pipe_sprites.top_right.clone(),
+            Transform::from_xyz(25.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.pipe_sprites.left.clone(),
+            Transform::from_xyz(50.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.pipe_sprites.right.clone(),
+            Transform::from_xyz(75.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.pipe_sprites.center.clone(),
+            Transform::from_xyz(100.,0.,0.)
+        )).id(),
+    ];
+    commands.entity(pipe_parent).add_children(&pipe_sprites);
 }
 
 fn spawn_player(mut commands: Commands,
@@ -206,13 +233,6 @@ fn spawn_player(mut commands: Commands,
     commands.entity(bird1).add_children(&csprites);
 }
 
-// struct PipeSprites {
-//     top_left: Sprite,
-//     top_right: Sprite,
-//     left: Sprite,
-//     right: Sprite,
-//     center: Sprite,
-// }
 fn load_sprites(
     // manages loading of sprite and palette vram data
     mut sprite_loader: NonSendMut<SpriteLoader>,
