@@ -118,14 +118,6 @@ struct Bird {
     pub velocity: f32,
 }
 
-#[derive(Component)]
-#[require(Transform, Velocity)]
-struct Bird2;
-
-#[derive(Component)]
-#[require(Transform)]
-struct GameSprite(Sprite);
-
 /// Main entry point.
 #[expect(unsafe_code)]
 #[unsafe(export_name = "main")]
@@ -171,40 +163,74 @@ pub extern "C" fn main() -> ! {
     loop {}
 }
 
-fn spawn_player(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
+fn spawn_pipe(mut commands: Commands,
+              sprites: NonSend<Option<Sprites>>) {
+
+}
+
+fn spawn_player(mut commands: Commands,
+                sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
-    let mut bird1 = commands.spawn((
+    let bird1 = commands.spawn((
         Bird { velocity: 0. },
         Transform::from_xyz(100.,0.,0.),
-        // sprites.player.clone(),
         Player,
         Jumps {
             max: 2,
             ..default()
         },
     )).id();
-    let c = commands.spawn((
-        sprites.player.clone(),
-        Transform::from_xyz(0.,0.,0.)
-    )).id();
-    commands.entity(bird1).add_children(&[c]);
+    let csprites = vec![
+        commands.spawn((
+            sprites.player.clone(),
+            Transform::from_xyz(0.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.player.clone(),
+            Transform::from_xyz(50.,0.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.player.clone(),
+            Transform::from_xyz(50.,50.,0.)
+        )).id(),
+    ];
+    commands.entity(bird1).add_children(&csprites);
 }
 
 fn load_sprites(
-    mut loader: NonSendMut<SpriteLoader>,
-    mut handles: NonSendMut<SpriteHandles>,
+    // manages loading of sprite and palette vram data
+    mut sprite_loader: NonSendMut<SpriteLoader>,
+    // a vector of arc `SpriteVram`s, which is a sprite that is loaded into vram
+    // meant to be cloned between objects? for "instantiation"?
+    // also managed via SpriteLoader?
+    mut sprite_handles: NonSendMut<SpriteHandles>,
+    // user created struct holding just the player sprite currently
     mut sprites: NonSendMut<Option<Sprites>>,
 ) {
     info!("sprite loadin");
-    static GRAPHICS: &agb::display::object::Graphics =
-        agb::include_aseprite!("./assets/hero.aseprite");
+    // static GRAPHICS: &agb::display::object::Graphics =
+    //     agb::include_aseprite!("./assets/hero.aseprite");
+    static BIRD_STUFF: &agb::display::object::Graphics =
+        agb::include_aseprite!("./assets/sprites.aseprite");
 
-    static HERO: &agb::display::object::Tag = GRAPHICS.tags().get("Hero");
+    static HERO: &agb::display::object::Tag = BIRD_STUFF.tags().get("bird_idle");
+    // SpriteVram: location of sprite in vram. returned by get_vram_sprite
+    // which is also placing the sprite data in vram
+    // agb object
+    let sprite_vram = sprite_loader.get_vram_sprite(HERO.sprite(0));
 
-    let vram = loader.get_vram_sprite(HERO.sprite(0));
-    let handle = handles.add(vram);
-    let player = Sprite::new(handle);
-    *sprites = Some(Sprites { player });
+    // SpriteHandle: render.rs's struct for holding SpriteVram objects
+    // bevy_mod_gba object
+    let sprite_handle = sprite_handles.add(sprite_vram);
+
+    // holds sprite graphics data along with metadata
+    // bevy_mod_gba object
+    let player_sprite = Sprite::new(sprite_handle);
+
+    // to add more sprites, i think i can either make a new object to add to the
+    // ecs, or extend Sprites to hold more stuff. Maybe the former is better
+    // but the latter is easier so i'm going to do that.
+    *sprites = Some(Sprites { player: player_sprite });
 }
 
 fn setup_video(mut video: ResMut<Video>) {

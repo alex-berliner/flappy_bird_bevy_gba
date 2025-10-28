@@ -1,3 +1,5 @@
+// part of agb crate
+
 // dont know but its only data is
 // impl_zst_allocator!(SpriteAllocator, SPRITE_ALLOCATOR);
 pub struct SpriteAllocator;

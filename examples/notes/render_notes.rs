@@ -1,3 +1,5 @@
+// part of bevy_mod_gba crate
+
 // Sets up a rendering subsystem.
 pub struct AgbRenderPlugin;
 
