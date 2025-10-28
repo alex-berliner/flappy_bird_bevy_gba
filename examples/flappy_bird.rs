@@ -97,8 +97,17 @@ struct Jumps {
     max: u8,
 }
 
+struct PipeSprites {
+    top_left: Sprite,
+    top_right: Sprite,
+    left: Sprite,
+    right: Sprite,
+    center: Sprite,
+}
+
 struct Sprites {
     player: Sprite,
+    pipe_sprites: PipeSprites,
 }
 
 #[derive(Component)]
@@ -197,6 +206,13 @@ fn spawn_player(mut commands: Commands,
     commands.entity(bird1).add_children(&csprites);
 }
 
+// struct PipeSprites {
+//     top_left: Sprite,
+//     top_right: Sprite,
+//     left: Sprite,
+//     right: Sprite,
+//     center: Sprite,
+// }
 fn load_sprites(
     // manages loading of sprite and palette vram data
     mut sprite_loader: NonSendMut<SpriteLoader>,
@@ -207,30 +223,54 @@ fn load_sprites(
     // user created struct holding just the player sprite currently
     mut sprites: NonSendMut<Option<Sprites>>,
 ) {
-    info!("sprite loadin");
     // static GRAPHICS: &agb::display::object::Graphics =
     //     agb::include_aseprite!("./assets/hero.aseprite");
     static BIRD_STUFF: &agb::display::object::Graphics =
         agb::include_aseprite!("./assets/sprites.aseprite");
 
-    static HERO: &agb::display::object::Tag = BIRD_STUFF.tags().get("bird_idle");
     // SpriteVram: location of sprite in vram. returned by get_vram_sprite
     // which is also placing the sprite data in vram
     // agb object
-    let sprite_vram = sprite_loader.get_vram_sprite(HERO.sprite(0));
+    let bird_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("bird_idle").sprite(0));
+    let pipe_top_left_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_top_left").sprite(0));
+    let pipe_top_right_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_top_right").sprite(0));
+    let pipe_left_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_left").sprite(0));
+    let pipe_right_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_right").sprite(0));
+    let pipe_center_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_center").sprite(0));
 
     // SpriteHandle: render.rs's struct for holding SpriteVram objects
     // bevy_mod_gba object
-    let sprite_handle = sprite_handles.add(sprite_vram);
+    let sprite_handle = sprite_handles.add(bird_vram);
+    let pipe_top_left_handle = sprite_handles.add(pipe_top_left_vram);
+    let pipe_top_right_handle = sprite_handles.add(pipe_top_right_vram);
+    let pipe_left_handle = sprite_handles.add(pipe_left_vram);
+    let pipe_right_handle = sprite_handles.add(pipe_right_vram);
+    let pipe_center_handle = sprite_handles.add(pipe_center_vram);
 
     // holds sprite graphics data along with metadata
     // bevy_mod_gba object
     let player_sprite = Sprite::new(sprite_handle);
+    let pipe_top_left_sprite = Sprite::new(pipe_top_left_handle);
+    let pipe_top_right_sprite = Sprite::new(pipe_top_right_handle);
+    let pipe_left_sprite = Sprite::new(pipe_left_handle);
+    let pipe_right_sprite = Sprite::new(pipe_right_handle);
+    let pipe_center_sprite = Sprite::new(pipe_center_handle);
+
+    let ps = PipeSprites {
+        top_left: pipe_top_left_sprite,
+        top_right: pipe_top_right_sprite,
+        left: pipe_left_sprite,
+        right: pipe_right_sprite,
+        center: pipe_center_sprite,
+    };
 
     // to add more sprites, i think i can either make a new object to add to the
     // ecs, or extend Sprites to hold more stuff. Maybe the former is better
     // but the latter is easier so i'm going to do that.
-    *sprites = Some(Sprites { player: player_sprite });
+    *sprites = Some(Sprites {
+        player: player_sprite,
+        pipe_sprites: ps,
+    });
 }
 
 fn setup_video(mut video: ResMut<Video>) {
