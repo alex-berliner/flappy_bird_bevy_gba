@@ -1,28 +1,103 @@
 /*
-working:
-- basic sprite loading
-- basic gameplay loop
--- bird physics and responds to input
-not working:
-- pipe rendering
-- pipe movement
-- bird and pipe collision
-- gamestate reset
-- stretch: make it pc/gba cross compatible
-work list:
-- render a pipe
--- create a "pipe" object that handles its rendering
---- what bevy resources help me? i may benefit from inserting it directly as an ecs entity
----- as long as the pipe object has a translation it can update the position
------ pipes have multiple sprites so maybe make a sprite list component
------- entities should be inserted into the system with a sprite list. then a
-        component should update the position of all the sprites
-- pipe movement
--- math for where pipes should be
-- bird and pipe collision
--- look for components With<Bird> and Without<Bird> to see if they overlap
---- make an EventWriter and Reader that handle `CollisionEvent`s
-- gamestate reset
+on sprite rendering:
+something the bevy_mod_gba library doesn't seem to have is a way to represent
+larger images that are composed of sprites. Here are the things I believe need
+to be considered to do this:
+- sprites can be any size w/h [8,16,32,64]
+- sprites must be at the least able to be flipped horizontally and vertically
+-- rotation would be good too but that can come later
+-- care needs to be exercised to make a system that will appropriately flip
+    sprites while maintaining their original look. on a per-sprite level,
+    there is no difference in the "ordering" of v and h (they're flags anyway).
+    but if there were an image made of multiple sprites, then it doesn't matter
+    i think.
+--- consider rotating an L
+    ═║╔╗╚╝╠╬╣╩╦
+    ─│┌┐└┘ ┴┤┬├┼
+    normal   | vertical | horizontal | H then V         | V then H
+    ┌─────┐  | ┌─────┐  | ┌─────┐    | ┌─────┐  ┌─────┐ | ┌─────┐  ┌─────┐
+    │║    │  | │     │  | │    ║│    | │    ║│  │     │ | │     │  │     │
+    │║    │  | │     │  | │    ║│    | │    ║│  │     │ | │     │  │     │
+    │╚═   │  | │╔═   │  | │   ═╝│    | │   ═╝│->│   ═╗│ | │╔═   │->│   ═╗│
+    │     │  | │║    │  | │     │    | │     │  │    ║│ | │║    │  │    ║│
+    │     │  | │║    │  | │     │    | │     │  │    ║│ | │║    │  │    ║│
+    └─────┘  | └─────┘  | └─────┘    | └─────┘  └─────┘ | └─────┘  └─────┘
+    both transformations are the same
+---- how does this extend to non-uniform sized images though?
+- the ecs system guides me towards inserting the sprites as individual children
+    components of one multi-sprite parental owner. this is actually convenient
+    for updating all of their positions as a group because the children's
+    transforms inherit the change in position of the parent. But it makes it
+    inconvenient to do more complex operations on the children because it
+    becomes cumbersome to identify the individual children as they relate to the
+    parent.
+-- solutions:
+    - insert every sprite individually and attempt to find and collate them when
+        they need to be moved
+        - pros:
+            takes advantage of ecs' movement hierarchy
+        - cons:
+            dont know how to reconstruct movement
+-- it would be convenient to keep the children sprites as a single entity. is it
+    possible to override the global -> local transform updating so that it can
+    be applied to children entities?
+-- it should be easy to add and remove sprites from an image
+--- for instance, sprite swapping is often used to perform animations; adding
+    rows of sprites would be nice for efficiently changing the height of the
+    pipes
+*/
+/*
+moving a sprite inside a "canvas"
+    ═║╔╗╚╝╠╬╣╩╦
+    ─│┌┐└┘ ┴┤┬├┼
+    normal        | horizontal
+      0123456789  |   0123456789
+     ┌──────────┐ |  ┌──────────┐
+    0│╔╗        │ | 0│        ╔╗│
+    1│╚╝        │ | 1│        ╚╝│
+    2│          │ | 2│          │
+    3│          │ | 3│          │
+    4│          │ | 4│          │
+    5│          │ | 5│          │
+    6│          │ | 6│          │
+    7│          │ | 7│          │
+    8│          │ | 8│          │
+    9│          │ | 9│          │
+     └──────────┘ |  └──────────┘
+    all:
+        canvas.size.x == 10
+        canvas.size.y == 10
+    normal:
+        sprites[0].pos.x == 0
+        sprites[0].pos.y == 0
+        sprites[0].size.x == 2
+        sprites[0].size.y == 2
+    hflip: change x pos
+        sprites[0].pos.x == (canvas.size.x - sprites[0].size.x) -> (10-2) -> 8
+        sprites[0].pos.x == (canvas.size.x - sprites[0].size.x) -> (10-8) -> 2
+        sprites[0].pos.y == 0
+    vflip: change y pos
+        sprites[0].pos.x == 0
+        sprites[0].pos.y == (canvas.size.y - sprites[0].size.y) -> (10-2) -> 8
+        sprites[0].pos.y == (canvas.size.y - sprites[0].size.y) -> (10-8) -> 2
+calculate canvas size: "canvas"
+    ═║╔╗╚╝╠╬╣╩╦
+    ─│┌┐└┘ ┴┤┬├┼
+    normal    | horizontal
+      012345  |   012345
+     ┌──────┐ |  ┌──────┐
+    0│╔╗    │ | 0│    ╔╗│
+    1│╚╬╗   │ | 1│   ╔╬╝│
+    2│╔╩╩╗  │ | 2│  ╔╩╩╗│
+    3│╚══╝  │ | 3│  ╚══╝│
+    4│      │ | 4│      │
+    5│      │ | 5│      │
+     └──────┘ |  └──────┘
+    cannot calculate canvas size based on size of components; must be static.
+    size to h and v flip over must be static or else canvas size will always
+    equal content size
+    this seems like a fine concession for most images considering this is only
+    even potentially problematic for on the fly generated images.
 */
 
 //! An example game written in the Bevy game engine and using the [`agb`] crate to allow running it
@@ -74,7 +149,7 @@ const OBSTACLE_SPACING: f32 = 60.;
 const OBSTACLE_SCROLL_SPEED: f32 = 150.;
 const OBSTACLE_MIDPOINT : f32 =  (OBSTACLE_HEIGHT / 2. + OBSTACLE_GAP_SIZE) * ASSET_SCALE;
 
-#[derive(Component)]
+#[derive(Component, PartialEq)]
 enum GameObjectType {
     Bird,
     TopPipe,
@@ -171,6 +246,7 @@ pub extern "C" fn main() -> ! {
     app.add_systems(FixedUpdate, (
             update_bird.in_set(TransformSystem::TransformPropagate),
             position_update,
+            pipe_update.in_set(TransformSystem::TransformPropagate),
     ));
 
     app.run();
@@ -178,42 +254,88 @@ pub extern "C" fn main() -> ! {
     loop {}
 }
 
+#[derive(Component)]
+struct Image {
+    sprites: Vec<Vec<Sprite>>,
+}
+
+/*
+make a sprite container that has hor and vert reversal
+new component that holds information about sprite location and attaches the
+sprites to the
+*/
+fn pipe_update(mut commands: Commands,
+               time: Res<Time>,
+               pipes: Query<(&mut Transform, &mut Children, &GameObjectType)>,
+               mut child_transforms: Query<&mut Transform, Without<GameObjectType>>,
+) {
+    if (time.elapsed_secs() as u64) % 2 == 0 {
+        for (mut transform, mut children, objtype) in pipes {
+            for child_entity in children.iter() {
+                if let Ok(mut child_transform) = child_transforms.get_mut(child_entity) {
+                    child_transform.translation.x = 0.;
+                    // info!("{:?}", child_transform);
+                    // Success! We only have the Transform for an entity listed
+                    // in the current parent's 'children' component.
+                }
+            }
+        }
+    }
+}
+
+#[derive(Component)]
+struct SpriteSize {
+    width: u16,
+    height: u16,
+}
+// struct XPos(f32);
+// struct YPos(f32);
+// struct
+// struct ImageComponent {
+//     xpos: f32,
+//     ypos: f32,
+//     sprite: Sr
+// }
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn spawn_pipe(mut commands: Commands,
               sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
-    let pipe_parent = commands.spawn((
-        Transform::from_xyz(0.,0.,0.),
-        GameObjectType::BotPipe,
-    )).id();
-    let pipe_sprites = vec![
-        commands.spawn((
-            sprites.pipe_sprites.top_left.clone(),
-            Transform::from_xyz(0.,0.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.center.clone(),
-            Transform::from_xyz(8.,0.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.top_right.clone(),
-            Transform::from_xyz(16.,0.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.left.clone(),
-            Transform::from_xyz(0.,8.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.center.clone(),
-            Transform::from_xyz(8.,8.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.right.clone(),
-            Transform::from_xyz(16.,8.,0.)
-        )).id(),
-    ];
-    commands.entity(pipe_parent).add_children(&pipe_sprites);
+    for i in 0..1 {
+        let mut pt = Transform::from_xyz(0.,32.*(i as f32),0.);
+        let pipe_parent = commands.spawn((
+            pt,
+            GameObjectType::BotPipe,
+            SpriteSize { width: 3, height: 2 },
+        )).id();
+        let pipe_sprites = vec![
+            commands.spawn((
+                sprites.pipe_sprites.top_left.clone(),
+                Transform::from_xyz(0.,0.,0.),
+            )).id(),
+            commands.spawn((
+                sprites.pipe_sprites.center.clone(),
+                Transform::from_xyz(8.,0.,0.),
+            )).id(),
+            commands.spawn((
+                sprites.pipe_sprites.top_right.clone(),
+                Transform::from_xyz(16.,0.,0.),
+            )).id(),
+            commands.spawn((
+                sprites.pipe_sprites.left.clone(),
+                Transform::from_xyz(0.,8.,0.),
+            )).id(),
+            commands.spawn((
+                sprites.pipe_sprites.center.clone(),
+                Transform::from_xyz(8.,8.,0.),
+            )).id(),
+            commands.spawn((
+                sprites.pipe_sprites.right.clone(),
+                Transform::from_xyz(16.,8.,0.),
+            )).id(),
+        ];
+        commands.entity(pipe_parent).add_children(&pipe_sprites);
+    }
 }
 
 fn spawn_player(mut commands: Commands,
@@ -228,17 +350,29 @@ fn spawn_player(mut commands: Commands,
             ..default()
         },
     )).id();
+    let mut s0 = sprites.player.clone();
+    let mut s1 = sprites.player.clone();
+    s1.vertical_flipped = true;
+    let mut s2 = sprites.player.clone();
+    s2.horizontal_flipped = true;
+    let mut s3 = sprites.player.clone();
+    s3.vertical_flipped = true;
+    s3.horizontal_flipped = true;
     let csprites = vec![
         commands.spawn((
-            sprites.player.clone(),
+            s0,
             Transform::from_xyz(0.,0.,0.)
         )).id(),
         commands.spawn((
-            sprites.player.clone(),
+            s1,
             Transform::from_xyz(50.,0.,0.)
         )).id(),
         commands.spawn((
-            sprites.player.clone(),
+            s2,
+            Transform::from_xyz(0.,50.,0.)
+        )).id(),
+        commands.spawn((
+            s3,
             Transform::from_xyz(50.,50.,0.)
         )).id(),
     ];
@@ -263,7 +397,7 @@ fn load_sprites(
     // SpriteVram: location of sprite in vram. returned by get_vram_sprite
     // which is also placing the sprite data in vram
     // agb object
-    let bird_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("bird_idle").sprite(0));
+    let bird_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("dir").sprite(0));
     let pipe_top_left_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_top_left").sprite(0));
     let pipe_top_right_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_top_right").sprite(0));
     let pipe_left_vram = sprite_loader.get_vram_sprite(BIRD_STUFF.tags().get("pipe_left").sprite(0));
@@ -364,7 +498,7 @@ fn update_bird(
     if transform.translation.y >= game_manager.window_dimensions.y {
         dead = true;
     }
-    info!("dead: {}", dead);
+    // info!("dead: {}", dead);
     // transform.rotation = Quat::from_axis_angle(
     //     Vec3::Z,
     //     f32::clamp(bird.velocity / VELOCITY_TO_ROTATION_RATIO, -90., 90.).to_radians(),
