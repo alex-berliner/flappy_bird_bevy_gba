@@ -184,6 +184,17 @@ struct PipeSprites {
     right: Sprite,
     center: Sprite,
 }
+/*
+// use this as the image metadata container.
+// don't store the children in this container. just init the x and y and look
+// for the children of the canvas at runtime
+// #[derive(Component)]
+// struct Canvas {
+//     x: f32,
+//     y: f32,
+//     hflip: bool,
+//     vflip: bool,
+// } */
 
 struct Sprites {
     player: Sprite,
@@ -254,10 +265,10 @@ pub extern "C" fn main() -> ! {
     loop {}
 }
 
-#[derive(Component)]
-struct Image {
-    sprites: Vec<Vec<Sprite>>,
-}
+// #[derive(Component)]
+// struct Image {
+//     sprites: Vec<Vec<Sprite>>,
+// }
 
 /*
 make a sprite container that has hor and vert reversal
@@ -273,7 +284,7 @@ fn pipe_update(mut commands: Commands,
         for (mut transform, mut children, objtype) in pipes {
             for child_entity in children.iter() {
                 if let Ok(mut child_transform) = child_transforms.get_mut(child_entity) {
-                    child_transform.translation.x = 0.;
+                    // child_transform.translation.x = 0.;
                     // info!("{:?}", child_transform);
                     // Success! We only have the Transform for an entity listed
                     // in the current parent's 'children' component.
@@ -283,10 +294,23 @@ fn pipe_update(mut commands: Commands,
     }
 }
 
+struct ImgComponent {
+    sprite: Sprite,
+
+}
+
+// use this as the image metadata container.
+// don't store the children in this container. just init the x and y and look
+// for the children of the canvas at runtime
 #[derive(Component)]
-struct SpriteSize {
-    width: u16,
-    height: u16,
+struct SpriteImg {
+    s: Sprite,
+    t: Transform,
+}
+impl SpriteImg {
+    fn calc_size() {
+
+    }
 }
 // struct XPos(f32);
 // struct YPos(f32);
@@ -306,34 +330,19 @@ fn spawn_pipe(mut commands: Commands,
         let pipe_parent = commands.spawn((
             pt,
             GameObjectType::BotPipe,
-            SpriteSize { width: 3, height: 2 },
+            // SpriteImg { x: 3., y: 2. },
         )).id();
-        let pipe_sprites = vec![
-            commands.spawn((
-                sprites.pipe_sprites.top_left.clone(),
-                Transform::from_xyz(0.,0.,0.),
-            )).id(),
-            commands.spawn((
-                sprites.pipe_sprites.center.clone(),
-                Transform::from_xyz(8.,0.,0.),
-            )).id(),
-            commands.spawn((
-                sprites.pipe_sprites.top_right.clone(),
-                Transform::from_xyz(16.,0.,0.),
-            )).id(),
-            commands.spawn((
-                sprites.pipe_sprites.left.clone(),
-                Transform::from_xyz(0.,8.,0.),
-            )).id(),
-            commands.spawn((
-                sprites.pipe_sprites.center.clone(),
-                Transform::from_xyz(8.,8.,0.),
-            )).id(),
-            commands.spawn((
-                sprites.pipe_sprites.right.clone(),
-                Transform::from_xyz(16.,8.,0.),
-            )).id(),
+        let pipe_sprite_info = vec![
+            SpriteImg { s: sprites.pipe_sprites.top_left.clone(), t: Transform::from_xyz(0.,0.,0.), },
+            SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,0.,0.), },
+            SpriteImg { s: sprites.pipe_sprites.top_right.clone(), t: Transform::from_xyz(16.,0.,0.), },
+            SpriteImg { s: sprites.pipe_sprites.left.clone(), t: Transform::from_xyz(0.,8.,0.), },
+            SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,8.,0.), },
+            SpriteImg { s: sprites.pipe_sprites.right.clone(), t: Transform::from_xyz(16.,8.,0.), },
         ];
+        let pipe_sprites:Vec<Entity> = pipe_sprite_info.into_iter().map(|simg| {
+            commands.spawn((simg.s, simg.t)).id()
+        } ).collect();
         commands.entity(pipe_parent).add_children(&pipe_sprites);
     }
 }
