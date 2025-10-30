@@ -193,20 +193,24 @@ fn spawn_pipe(mut commands: Commands,
             Transform::from_xyz(0.,0.,0.)
         )).id(),
         commands.spawn((
+            sprites.pipe_sprites.center.clone(),
+            Transform::from_xyz(8.,0.,0.)
+        )).id(),
+        commands.spawn((
             sprites.pipe_sprites.top_right.clone(),
-            Transform::from_xyz(25.,0.,0.)
+            Transform::from_xyz(16.,0.,0.)
         )).id(),
         commands.spawn((
             sprites.pipe_sprites.left.clone(),
-            Transform::from_xyz(50.,0.,0.)
-        )).id(),
-        commands.spawn((
-            sprites.pipe_sprites.right.clone(),
-            Transform::from_xyz(75.,0.,0.)
+            Transform::from_xyz(0.,8.,0.)
         )).id(),
         commands.spawn((
             sprites.pipe_sprites.center.clone(),
-            Transform::from_xyz(100.,0.,0.)
+            Transform::from_xyz(8.,8.,0.)
+        )).id(),
+        commands.spawn((
+            sprites.pipe_sprites.right.clone(),
+            Transform::from_xyz(16.,8.,0.)
         )).id(),
     ];
     commands.entity(pipe_parent).add_children(&pipe_sprites);
