@@ -74,7 +74,12 @@ const OBSTACLE_SPACING: f32 = 60.;
 const OBSTACLE_SCROLL_SPEED: f32 = 150.;
 const OBSTACLE_MIDPOINT : f32 =  (OBSTACLE_HEIGHT / 2. + OBSTACLE_GAP_SIZE) * ASSET_SCALE;
 
-
+#[derive(Component)]
+enum GameObjectType {
+    Bird,
+    TopPipe,
+    BotPipe,
+}
 
 #[derive(Component)]
 #[require(Gravity, Jumps, Velocity, Transform)]
@@ -173,11 +178,14 @@ pub extern "C" fn main() -> ! {
     loop {}
 }
 
+// ideally there should be some kind of update function that dynamically
+// adds and removes children from these pipes based on their height
 fn spawn_pipe(mut commands: Commands,
               sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     let pipe_parent = commands.spawn((
-        Transform::from_xyz(50.,50.,0.),
+        Transform::from_xyz(0.,0.,0.),
+        GameObjectType::BotPipe,
     )).id();
     let pipe_sprites = vec![
         commands.spawn((
