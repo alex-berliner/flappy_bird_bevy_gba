@@ -218,6 +218,68 @@ struct Bird {
     pub velocity: f32,
 }
 
+// use this as the image metadata container.
+// don't store the children in this container. just init the x and y and look
+// for the children of the canvas at runtime
+struct SpriteImg {
+    s: Sprite,
+    t: Transform,
+}
+#[derive(Component)]
+struct Canvas {
+    x: f32,
+    y: f32,
+}
+
+impl Canvas {
+    fn size_to_tuple(size: &agb::display::object::Size) -> (f32,f32) {
+        match size {
+            agb::display::object::Size::S8x8 => (8., 8.),
+            agb::display::object::Size::S16x16 => (16., 16.),
+            agb::display::object::Size::S32x32 => (32., 32.),
+            agb::display::object::Size::S64x64 => (64., 64.),
+
+            agb::display::object::Size::S16x8 => (16., 8.),
+            agb::display::object::Size::S32x8 => (32., 8.),
+            agb::display::object::Size::S32x16 => (32., 16.),
+            agb::display::object::Size::S64x32 => (64., 32.),
+
+            agb::display::object::Size::S8x16 => (8., 16.),
+            agb::display::object::Size::S8x32 => (8., 32.),
+            agb::display::object::Size::S16x32 => (16., 32.),
+            agb::display::object::Size::S32x64 => (32., 64.),
+        }
+    }
+    fn new(sprites: &Vec<SpriteImg>) -> Self {
+        return Canvas::calc_size(sprites)
+    }
+    fn calc_size(sprites: &Vec<SpriteImg>) -> Self {
+        let (mut x, mut y) = (0., 0.);
+        for si in sprites {
+            let size = &si.s.handle.0.upgrade().unwrap().size();
+            let loc  = &si.t;
+            let (sprite_x, sprite_y) = Canvas::size_to_tuple(&size);
+            x = f32::max(x, sprite_x+loc.translation.x);
+            y = f32::max(y, sprite_y+loc.translation.y);
+        }
+        info!("{} {}", x,y);
+        Self {
+            x,
+            y,
+        }
+    }
+    fn flip_h(&self, transf: &mut Mut<'_, bevy::prelude::Transform>,
+            sprite: &mut Mut<'_, Sprite>) {
+        transf.translation.x = self.x - transf.translation.x;
+        sprite.horizontal_flipped = !sprite.horizontal_flipped;
+    }
+    fn flip_v(&self, transf: &mut Mut<'_, bevy::prelude::Transform>,
+            sprite: &mut Mut<'_, Sprite>) {
+        transf.translation.y = self.y - transf.translation.y;
+        sprite.vertical_flipped = !sprite.vertical_flipped;
+    }
+}
+
 /// Main entry point.
 #[expect(unsafe_code)]
 #[unsafe(export_name = "main")]
@@ -270,6 +332,8 @@ pub extern "C" fn main() -> ! {
 //     sprites: Vec<Vec<Sprite>>,
 // }
 
+static mut ticks: u64 = 0;
+
 /*
 make a sprite container that has hor and vert reversal
 new component that holds information about sprite location and attaches the
@@ -277,74 +341,23 @@ sprites to the
 */
 fn pipe_update(mut commands: Commands,
                time: Res<Time>,
-               pipes: Query<(&mut Transform, &mut Children, &GameObjectType)>,
-               mut child_transforms: Query<&mut Transform, Without<GameObjectType>>,
+               pipes: Query<(&mut Transform, &mut Canvas, &mut Children, &GameObjectType)>,
+               mut child_transforms: Query<(&mut Transform, &mut Sprite), Without<GameObjectType>>,
 ) {
-    if (time.elapsed_secs() as u64) % 2 == 0 {
-        for (mut transform, mut children, objtype) in pipes {
+    if unsafe { ticks % 30 == 0 } {
+        for (mut transform, mut canvas, mut children, objtype) in pipes {
             for child_entity in children.iter() {
-                if let Ok(mut child_transform) = child_transforms.get_mut(child_entity) {
-                    // child_transform.translation.x = 0.;
-                    // info!("{:?}", child_transform);
-                    // Success! We only have the Transform for an entity listed
-                    // in the current parent's 'children' component.
+                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
+                    canvas.flip_h(&mut child_transform, &mut child_sprite);
+                    canvas.flip_v(&mut child_transform, &mut child_sprite);
                 }
             }
         }
     }
+    // unsafe {info!("{}", );}
+    unsafe {ticks += 1;}
 }
 
-// use this as the image metadata container.
-// don't store the children in this container. just init the x and y and look
-// for the children of the canvas at runtime
-struct SpriteImg {
-    s: Sprite,
-    t: Transform,
-}
-#[derive(Component)]
-struct Canvas {
-    x: f32,
-    y: f32,
-}
-
-impl Canvas {
-    fn size_to_tuple(size: &agb::display::object::Size) -> (f32,f32) {
-        match size {
-            agb::display::object::Size::S8x8 => (8., 8.),
-            agb::display::object::Size::S16x16 => (16., 16.),
-            agb::display::object::Size::S32x32 => (32., 32.),
-            agb::display::object::Size::S64x64 => (64., 64.),
-
-            agb::display::object::Size::S16x8 => (16., 8.),
-            agb::display::object::Size::S32x8 => (32., 8.),
-            agb::display::object::Size::S32x16 => (32., 16.),
-            agb::display::object::Size::S64x32 => (64., 32.),
-
-            agb::display::object::Size::S8x16 => (8., 16.),
-            agb::display::object::Size::S8x32 => (8., 32.),
-            agb::display::object::Size::S16x32 => (16., 32.),
-            agb::display::object::Size::S32x64 => (32., 64.),
-        }
-    }
-    fn new(sprites: &Vec<SpriteImg>) -> Self {
-        return Canvas::calc_size(sprites)
-    }
-    fn calc_size(sprites: &Vec<SpriteImg>) -> Self {
-        let (mut x, mut y) = (0., 0.);
-        for si in sprites {
-            let size = &si.s.handle.0.upgrade().unwrap().size();
-            let loc  = &si.t;
-            let (sprite_x, sprite_y) = Canvas::size_to_tuple(&size);
-            x = f32::max(x, sprite_x+loc.translation.x);
-            y = f32::max(y, sprite_y+loc.translation.y);
-        }
-        info!("{} {}", x,y);
-        Self {
-            x,
-            y,
-        }
-    }
-}
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn spawn_pipe(mut commands: Commands,
@@ -359,7 +372,9 @@ fn spawn_pipe(mut commands: Commands,
             SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,8.,0.), },
             SpriteImg { s: sprites.pipe_sprites.right.clone(), t: Transform::from_xyz(16.,8.,0.), },
         ];
-        let c = Canvas::new(&pipe_sprite_info);
+        let mut c = Canvas::new(&pipe_sprite_info);
+        c.x -= 8.;
+        c.y -= 8.;
         let mut pt = Transform::from_xyz(0.,32.*(i as f32),0.);
         let pipe_parent = commands.spawn((
             pt,
