@@ -10,7 +10,7 @@ description = "Platform support for the GameBoy Advance with the Bevy game engin
 
 [dependencies]
 bevy = { version = "0.16.0", default-features = false }
-agb = { version = "0.21.1" }
+agb = { version = "0.21.1", path = "/home/alexb/Code/agb/agb" }
 log = { version = "0.4", default-features = false }
 
 [dev-dependencies]

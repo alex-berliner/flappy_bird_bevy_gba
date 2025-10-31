@@ -294,44 +294,63 @@ fn pipe_update(mut commands: Commands,
     }
 }
 
-struct ImgComponent {
-    sprite: Sprite,
-
-}
-
 // use this as the image metadata container.
 // don't store the children in this container. just init the x and y and look
 // for the children of the canvas at runtime
-#[derive(Component)]
 struct SpriteImg {
     s: Sprite,
     t: Transform,
 }
-impl SpriteImg {
-    fn calc_size() {
+#[derive(Component)]
+struct Canvas {
+    x: f32,
+    y: f32,
+}
 
+impl Canvas {
+    fn size_to_tuple(size: &agb::display::object::Size) -> (f32,f32) {
+        match size {
+            agb::display::object::Size::S8x8 => (8., 8.),
+            agb::display::object::Size::S16x16 => (16., 16.),
+            agb::display::object::Size::S32x32 => (32., 32.),
+            agb::display::object::Size::S64x64 => (64., 64.),
+
+            agb::display::object::Size::S16x8 => (16., 8.),
+            agb::display::object::Size::S32x8 => (32., 8.),
+            agb::display::object::Size::S32x16 => (32., 16.),
+            agb::display::object::Size::S64x32 => (64., 32.),
+
+            agb::display::object::Size::S8x16 => (8., 16.),
+            agb::display::object::Size::S8x32 => (8., 32.),
+            agb::display::object::Size::S16x32 => (16., 32.),
+            agb::display::object::Size::S32x64 => (32., 64.),
+        }
+    }
+    fn new(sprites: &Vec<SpriteImg>) -> Self {
+        return Canvas::calc_size(sprites)
+    }
+    fn calc_size(sprites: &Vec<SpriteImg>) -> Self {
+        let (mut x, mut y) = (0., 0.);
+        for si in sprites {
+            let size = &si.s.handle.0.upgrade().unwrap().size();
+            let loc  = &si.t;
+            let (sprite_x, sprite_y) = Canvas::size_to_tuple(&size);
+            x = f32::max(x, sprite_x+loc.translation.x);
+            y = f32::max(y, sprite_y+loc.translation.y);
+        }
+        info!("{} {}", x,y);
+        Self {
+            x,
+            y,
+        }
     }
 }
-// struct XPos(f32);
-// struct YPos(f32);
-// struct
-// struct ImageComponent {
-//     xpos: f32,
-//     ypos: f32,
-//     sprite: Sr
-// }
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn spawn_pipe(mut commands: Commands,
               sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     for i in 0..1 {
-        let mut pt = Transform::from_xyz(0.,32.*(i as f32),0.);
-        let pipe_parent = commands.spawn((
-            pt,
-            GameObjectType::BotPipe,
-            // SpriteImg { x: 3., y: 2. },
-        )).id();
         let pipe_sprite_info = vec![
             SpriteImg { s: sprites.pipe_sprites.top_left.clone(), t: Transform::from_xyz(0.,0.,0.), },
             SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,0.,0.), },
@@ -340,6 +359,13 @@ fn spawn_pipe(mut commands: Commands,
             SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,8.,0.), },
             SpriteImg { s: sprites.pipe_sprites.right.clone(), t: Transform::from_xyz(16.,8.,0.), },
         ];
+        let c = Canvas::new(&pipe_sprite_info);
+        let mut pt = Transform::from_xyz(0.,32.*(i as f32),0.);
+        let pipe_parent = commands.spawn((
+            pt,
+            GameObjectType::BotPipe,
+            c,
+        )).id();
         let pipe_sprites:Vec<Entity> = pipe_sprite_info.into_iter().map(|simg| {
             commands.spawn((simg.s, simg.t)).id()
         } ).collect();

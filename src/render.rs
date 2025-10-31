@@ -82,7 +82,7 @@ impl SpriteHandles {
 
 /// Handle to a stored sprite.
 #[derive(Clone)]
-pub struct SpriteHandle(Weak<agb::display::object::SpriteVram>);
+pub struct SpriteHandle(pub Weak<agb::display::object::SpriteVram>);
 
 impl PartialEq for SpriteHandle {
     fn eq(&self, other: &Self) -> bool {
