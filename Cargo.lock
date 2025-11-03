@@ -20,6 +20,8 @@ dependencies = [
  "bilge",
  "bitflags 2.9.0",
  "critical-section",
+ "log",
+ "mgba_log",
  "once_cell",
  "portable-atomic",
  "qrcodegen-no-heap",
@@ -824,6 +826,15 @@ name = "memchr"
 version = "2.7.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "78ca9ab1a0babb1e7d5695e3530886289c18cf2f87ec19a575a0abdce112e3a3"
+
+[[package]]
+name = "mgba_log"
+version = "0.2.1"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "b7079c1b3ad4a964b0a18fd7767357527952c9c62ed70b3fa909af813dfb347c"
+dependencies = [
+ "log",
+]
 
 [[package]]
 name = "miniz_oxide"

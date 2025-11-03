@@ -229,6 +229,8 @@ struct SpriteImg {
 struct Canvas {
     x: f32,
     y: f32,
+    h_flipped: bool,
+    v_flipped: bool,
 }
 
 impl Canvas {
@@ -266,9 +268,11 @@ impl Canvas {
         Self {
             x,
             y,
+            h_flipped: false,
+            v_flipped: false,
         }
     }
-    fn flip_h(&self, transf: &mut Mut<'_, bevy::prelude::Transform>,
+    fn flip_h(&mut self, transf: &mut Mut<'_, bevy::prelude::Transform>,
             sprite: &mut Mut<'_, Sprite>) {
         transf.translation.x = self.x - transf.translation.x;
         sprite.horizontal_flipped = !sprite.horizontal_flipped;
@@ -316,10 +320,12 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, spawn_pipe.after(load_sprites));
 
     app.add_systems(Startup, setup_level);
+    app.add_systems(Startup, timer_init);
     app.add_systems(FixedUpdate, (
             update_bird.in_set(TransformSystem::TransformPropagate),
             position_update,
             pipe_update.in_set(TransformSystem::TransformPropagate),
+            timer_tick,
     ));
 
     app.run();
@@ -327,25 +333,38 @@ pub extern "C" fn main() -> ! {
     loop {}
 }
 
+#[derive(Resource)]
+struct GameTimer {
+    frame_tick: u32,
+}
+
+fn timer_init(mut commands: Commands) {
+    commands.insert_resource(GameTimer { frame_tick: 0 } );
+}
+
+fn timer_tick(
+        mut timer: ResMut<GameTimer>,
+    ) {
+    timer.frame_tick = timer.frame_tick.wrapping_add(1);
+}
+
 // #[derive(Component)]
 // struct Image {
 //     sprites: Vec<Vec<Sprite>>,
 // }
-
-static mut ticks: u64 = 0;
 
 /*
 make a sprite container that has hor and vert reversal
 new component that holds information about sprite location and attaches the
 sprites to the
 */
-fn pipe_update(mut commands: Commands,
-               time: Res<Time>,
-               pipes: Query<(&mut Transform, &mut Canvas, &mut Children, &GameObjectType)>,
+fn pipe_update(pipes: Query<(&mut Transform, &mut Canvas, &mut Children, &GameObjectType)>,
                mut child_transforms: Query<(&mut Transform, &mut Sprite), Without<GameObjectType>>,
+               timer: Res<GameTimer>,
 ) {
-    if unsafe { ticks % 30 == 0 } {
-        for (mut transform, mut canvas, mut children, objtype) in pipes {
+    info!("tick: {}", timer.frame_tick);
+    if timer.frame_tick % 30 == 0 {
+        for (transform, mut canvas, children, objtype) in pipes {
             for child_entity in children.iter() {
                 if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
                     canvas.flip_h(&mut child_transform, &mut child_sprite);
@@ -354,8 +373,6 @@ fn pipe_update(mut commands: Commands,
             }
         }
     }
-    // unsafe {info!("{}", );}
-    unsafe {ticks += 1;}
 }
 
 // ideally there should be some kind of update function that dynamically
