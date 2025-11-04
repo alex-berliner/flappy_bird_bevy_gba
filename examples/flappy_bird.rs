@@ -184,26 +184,10 @@ struct PipeSprites {
     right: Sprite,
     center: Sprite,
 }
-/*
-// use this as the image metadata container.
-// don't store the children in this container. just init the x and y and look
-// for the children of the canvas at runtime
-// #[derive(Component)]
-// struct Canvas {
-//     x: f32,
-//     y: f32,
-//     hflip: bool,
-//     vflip: bool,
-// } */
 
 struct Sprites {
     player: Sprite,
     pipe_sprites: PipeSprites,
-}
-
-#[derive(Component)]
-struct Obstacle {
-    pipe_direction: f32,
 }
 
 // one time load information handle
@@ -225,12 +209,15 @@ struct SpriteImg {
     s: Sprite,
     t: Transform,
 }
+
 #[derive(Component)]
 struct Canvas {
     x: f32,
     y: f32,
     h_flipped: bool,
+    h_needs_flip: bool,
     v_flipped: bool,
+    v_needs_flip: bool,
 }
 
 impl Canvas {
@@ -269,18 +256,64 @@ impl Canvas {
             x,
             y,
             h_flipped: false,
+            h_needs_flip: false,
             v_flipped: false,
+            v_needs_flip: false,
         }
     }
-    fn flip_h(&mut self, transf: &mut Mut<'_, bevy::prelude::Transform>,
+    fn flip_h(&mut self, transf: &mut Mut<'_, Transform>,
             sprite: &mut Mut<'_, Sprite>) {
         transf.translation.x = self.x - transf.translation.x;
         sprite.horizontal_flipped = !sprite.horizontal_flipped;
     }
-    fn flip_v(&self, transf: &mut Mut<'_, bevy::prelude::Transform>,
+    fn flip_v(&self, transf: &mut Mut<'_, Transform>,
             sprite: &mut Mut<'_, Sprite>) {
         transf.translation.y = self.y - transf.translation.y;
         sprite.vertical_flipped = !sprite.vertical_flipped;
+    }
+}
+
+fn sprite_service(pipes: Query<(&mut Canvas, &mut Children)>,
+                  mut child_transforms: Query<(&mut Transform, &mut Sprite), Without<Canvas>>,) {
+    for (mut canvas, children) in pipes {
+        if canvas.h_needs_flip {
+            canvas.h_needs_flip = false;
+            canvas.h_flipped = !canvas.h_flipped;
+            for child_entity in children.iter() {
+                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
+                    canvas.flip_h(&mut child_transform, &mut child_sprite);
+                }
+            }
+        }
+        if canvas.v_needs_flip {
+            canvas.v_needs_flip = false;
+            canvas.v_flipped = !canvas.v_flipped;
+            for child_entity in children.iter() {
+                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
+                    canvas.flip_v(&mut child_transform, &mut child_sprite);
+                }
+            }
+        }
+    }
+}
+
+/*
+make a sprite container that has hor and vert reversal
+new component that holds information about sprite location and attaches the
+sprites to the
+*/
+fn pipe_update(mut pipes: Query<&mut Canvas>,
+               timer: Res<GameTimer>,
+) {
+    if timer.frame_tick % 30 == 0 {
+        for mut canvas in pipes.iter_mut() {
+            canvas.h_needs_flip = true;
+        }
+    }
+    if timer.frame_tick % 60 == 0 {
+        for mut canvas in pipes.iter_mut() {
+            canvas.v_needs_flip = true;
+        }
     }
 }
 
@@ -293,7 +326,6 @@ pub extern "C" fn main() -> ! {
         enable_dmg: true,
         ..default()
     }));
-    app.add_systems(Update, log_player_position);
     // `DefaultPlugins` includes `InputPlugin` which is problematic on the GameBoy Advance. See below.
     app.add_plugins((
         PanicHandlerPlugin,
@@ -323,8 +355,8 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, timer_init);
     app.add_systems(FixedUpdate, (
             update_bird.in_set(TransformSystem::TransformPropagate),
-            position_update,
             pipe_update.in_set(TransformSystem::TransformPropagate),
+            sprite_service,
             timer_tick,
     ));
 
@@ -348,39 +380,12 @@ fn timer_tick(
     timer.frame_tick = timer.frame_tick.wrapping_add(1);
 }
 
-// #[derive(Component)]
-// struct Image {
-//     sprites: Vec<Vec<Sprite>>,
-// }
-
-/*
-make a sprite container that has hor and vert reversal
-new component that holds information about sprite location and attaches the
-sprites to the
-*/
-fn pipe_update(pipes: Query<(&mut Transform, &mut Canvas, &mut Children, &GameObjectType)>,
-               mut child_transforms: Query<(&mut Transform, &mut Sprite), Without<GameObjectType>>,
-               timer: Res<GameTimer>,
-) {
-    info!("tick: {}", timer.frame_tick);
-    if timer.frame_tick % 30 == 0 {
-        for (transform, mut canvas, children, objtype) in pipes {
-            for child_entity in children.iter() {
-                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
-                    canvas.flip_h(&mut child_transform, &mut child_sprite);
-                    canvas.flip_v(&mut child_transform, &mut child_sprite);
-                }
-            }
-        }
-    }
-}
-
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn spawn_pipe(mut commands: Commands,
               sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
-    for i in 0..1 {
+    for i in 0..2 {
         let pipe_sprite_info = vec![
             SpriteImg { s: sprites.pipe_sprites.top_left.clone(), t: Transform::from_xyz(0.,0.,0.), },
             SpriteImg { s: sprites.pipe_sprites.center.clone(), t: Transform::from_xyz(8.,0.,0.), },
@@ -526,23 +531,7 @@ fn setup_level(
     });
 }
 
-fn log_player_position(
-    time: Res<Time>,
-) {
-    // info!("bleep bloop");
-    // info!("{:?}", time.delta_secs());
-}
-
-fn position_update(
-    mut commands: Commands,
-    movers: Query<&mut Transform>,
-    velociters: Query<&mut Velocity>,
-) {
-
-}
-
 fn update_bird(
-    mut commands: Commands,
     player: Single<(&mut Transform, &mut Bird), With<Player> >,
     // player2: Single<(&mut Transform, &mut Bird2), Without<Bird> >,
     time: Res<Time>,
