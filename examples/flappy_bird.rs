@@ -104,6 +104,8 @@ struct PipeSprites {
     left: Sprite,
     right: Sprite,
     center: Sprite,
+    big_top: Sprite,
+    big_body: Sprite
 }
 
 struct Sprites {
@@ -361,7 +363,15 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
         GameObjectType::Obstacle,
         Transform::from_xyz(x, 0., 0.),
     )).id();
-    create_pipe_row(&mut commands, sprites, 0., 0.);
+    // commands.spawn((
+    //     Transform::from_xyz(x, 0., 0.),
+    //     sprites.pipe_sprites.big_top.clone(),
+    // ));
+    // for i in 0..1 {
+    //     for j in 0..10 {
+    //         create_pipe_row(&mut commands, sprites, i as f32 * 70., j as f32*16.);
+    //     }
+    // }
     for i in 0..2 {
         let pipe_end = create_pipe_end(&mut commands, sprites,
             if i == 0 { GameObjectType::TopPipe } else { GameObjectType::BotPipe }
@@ -416,6 +426,8 @@ fn load_sprites(
 ) {
     static FB_SPRITES: &agb::display::object::Graphics =
         agb::include_aseprite!("./assets/sprites.aseprite");
+    static FB_BIG_SPRITES: &agb::display::object::Graphics =
+        agb::include_aseprite!("./assets/big_sprite.aseprite");
 
     let bird_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("dir").sprite(0));
     let pipe_top_left_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_top_left").sprite(0));
@@ -432,12 +444,19 @@ fn load_sprites(
     let pipe_right_handle = sprite_handles.add(pipe_right_vram);
     let pipe_center_handle = sprite_handles.add(pipe_center_vram);
 
+    let big_pipe_top_vram = sprite_loader.get_vram_sprite(FB_BIG_SPRITES.tags().get("pipe_top").sprite(0));
+    let big_pipe_body_vram = sprite_loader.get_vram_sprite(FB_BIG_SPRITES.tags().get("pipe_body").sprite(0));
+    let big_pipe_top_handle = sprite_handles.add(big_pipe_top_vram);
+    let big_pipe_body_handle = sprite_handles.add(big_pipe_body_vram);
+
     let pipe_sprites = PipeSprites {
         top_left: Sprite::new(pipe_top_left_handle),
         top_right: Sprite::new(pipe_top_right_handle),
         left: Sprite::new(pipe_left_handle),
         right: Sprite::new(pipe_right_handle),
         center: Sprite::new(pipe_center_handle),
+        big_top: Sprite::new(big_pipe_top_handle),
+        big_body: Sprite::new(big_pipe_body_handle),
     };
 
     *sprites = Some(Sprites {
