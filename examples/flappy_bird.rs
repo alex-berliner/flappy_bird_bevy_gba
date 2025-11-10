@@ -86,26 +86,14 @@ enum GameObjectType {
 }
 
 #[derive(Component)]
-#[require(Gravity, Jumps, Transform)]
+#[require(Gravity, Transform)]
 struct Player;
 
 #[derive(Component, Default)]
 struct Gravity;
 
-#[derive(Component, Default)]
-struct Jumps {
-    current: u8,
-    max: u8,
-}
-
 struct PipeSprites {
-    top_left: Sprite,
-    top_right: Sprite,
-    left: Sprite,
-    right: Sprite,
-    center: Sprite,
     big_top: Sprite,
-    big_body: Sprite
 }
 
 struct Sprites {
@@ -126,12 +114,8 @@ struct Bird {
 
 #[derive(Component)]
 struct Canvas {
-    x: f32,
-    y: f32,
-    h_flipped: bool,
-    h_needs_flip: bool,
-    v_flipped: bool,
-    v_needs_flip: bool,
+    w: f32,
+    h: f32,
 }
 
 impl Canvas {
@@ -159,35 +143,19 @@ impl Canvas {
     }
 
     fn calc_size(sprite_imgs: &Vec<(Sprite, Transform)>) -> Self {
-        let (mut x, mut y) = (0., 0.);
+        let (mut w, mut h) = (0., 0.);
         for sprite_img in sprite_imgs {
             let size = &sprite_img.0.handle.0.upgrade().unwrap().size();
             let loc  = &sprite_img.1;
             let (sprite_x, sprite_y) = Canvas::size_to_tuple(&size);
-            x = f32::max(x, sprite_x+loc.translation.x);
-            y = f32::max(y, sprite_y+loc.translation.y);
+            w = f32::max(w, sprite_x+loc.translation.x);
+            h = f32::max(h, sprite_y+loc.translation.y);
         }
-        info!("{} {}", x,y);
+        info!("{} {}", w,h);
         Self {
-            x,
-            y,
-            h_flipped: false,
-            h_needs_flip: false,
-            v_flipped: false,
-            v_needs_flip: false,
+            w,
+            h,
         }
-    }
-
-    fn flip_h(&mut self, transf: &mut Mut<'_, Transform>,
-            sprite: &mut Mut<'_, Sprite>) {
-        transf.translation.x = self.x - transf.translation.x;
-        sprite.horizontal_flipped = !sprite.horizontal_flipped;
-    }
-
-    fn flip_v(&self, transf: &mut Mut<'_, Transform>,
-            sprite: &mut Mut<'_, Sprite>) {
-        transf.translation.y = self.y - transf.translation.y;
-        sprite.vertical_flipped = !sprite.vertical_flipped;
     }
 }
 
@@ -231,37 +199,12 @@ pub extern "C" fn main() -> ! {
     app.add_systems(FixedUpdate, (
             update_bird.in_set(TransformSystem::TransformPropagate),
             pipe_update.in_set(TransformSystem::TransformPropagate),
-            sprite_service,
             timer_tick,
     ));
 
     app.run();
 
     loop {}
-}
-
-fn sprite_service(pipes: Query<(&mut Canvas, &mut Children)>,
-                  mut child_transforms: Query<(&mut Transform, &mut Sprite), Without<Canvas>>,) {
-    for (mut canvas, children) in pipes {
-        if canvas.h_needs_flip {
-            canvas.h_needs_flip = false;
-            canvas.h_flipped = !canvas.h_flipped;
-            for child_entity in children.iter() {
-                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
-                    canvas.flip_h(&mut child_transform, &mut child_sprite);
-                }
-            }
-        }
-        if canvas.v_needs_flip {
-            canvas.v_needs_flip = false;
-            canvas.v_flipped = !canvas.v_flipped;
-            for child_entity in children.iter() {
-                if let Ok((mut child_transform, mut child_sprite)) = child_transforms.get_mut(child_entity) {
-                    canvas.flip_v(&mut child_transform, &mut child_sprite);
-                }
-            }
-        }
-    }
 }
 
 /*
@@ -276,8 +219,8 @@ fn pipe_update(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
         for (mut transform, objtype) in pipes.iter_mut() {
             if objtype.as_ref() == &GameObjectType::Obstacle {
                 transform.translation.x -= 1.;
-                if transform.translation.x < -50. {
-                    transform.translation.x = 200.;
+                if transform.translation.x < -32. {
+                    transform.translation.x = agb::display::WIDTH as f32;
                 }
                 info!("{}", transform.translation.x)
             }
@@ -298,19 +241,10 @@ fn timer_tick(mut timer: ResMut<GameTimer>) {
     timer.frame_tick = timer.frame_tick.wrapping_add(1);
 }
 
-fn default_pipe_top(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
+fn default_pipe(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
     vec![
-            (sprites.pipe_sprites.top_left.clone(),  Transform::from_xyz(0.,0.,0.)),
-            (sprites.pipe_sprites.center.clone(),    Transform::from_xyz(8.,0.,0.)),
-            (sprites.pipe_sprites.top_right.clone(), Transform::from_xyz(16.,0.,0.)),
-        ]
-}
-
-fn default_pipe_row(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
-    vec![
-            (sprites.pipe_sprites.left.clone(),  Transform::from_xyz(0.,0.,0.)),
-            (sprites.pipe_sprites.center.clone(),    Transform::from_xyz(8.,0.,0.)),
-            (sprites.pipe_sprites.right.clone(), Transform::from_xyz(16.,0.,0.)),
+            (sprites.pipe_sprites.big_top.clone(),  Transform::from_xyz(0.,0.,0.)),
+            (sprites.pipe_sprites.big_top.clone(),  Transform::from_xyz(0.,64.,0.)),
         ]
 }
 
@@ -319,13 +253,12 @@ fn update_pipe_height(mut commands: Commands,
     // GameObjectType::Obstacle
 }
 
-fn create_pipe_end(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjectType) -> Entity {
-    let pipe_sprite_info = default_pipe_top(sprites);
-    let mut c = Canvas::new(&pipe_sprite_info);
-    c.x -= 8.;
-    c.y -= 8.;
-    c.v_needs_flip = top_or_bot == GameObjectType::TopPipe;
-    let y = if top_or_bot == GameObjectType::TopPipe { 0. } else { 50. };
+fn create_pipe(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjectType) -> Entity {
+    let mut pipe_sprite_info = default_pipe(sprites);
+    pipe_sprite_info[1].0.vertical_flipped = true;
+    let c = Canvas::new(&pipe_sprite_info);
+    // c.v_needs_flip = top_or_bot == GameObjectType::TopPipe;
+    let y = if top_or_bot == GameObjectType::TopPipe { -64. } else { agb::display::HEIGHT as f32 - 64. };
     let pipe_parent = commands.spawn((
         Transform::from_xyz(0., y, 0.),
         top_or_bot,
@@ -340,40 +273,13 @@ fn create_pipe_end(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameO
     pipe_parent
 }
 
-fn create_pipe_row(commands: &mut Commands, sprites: &Sprites, x: f32, y: f32) -> Entity {
-    let pipe_sprite_info = default_pipe_row(sprites);
-    let c = Canvas::new(&pipe_sprite_info);
-    let pipe_row_parent = commands.spawn((
-        Transform::from_xyz(x, y, 0.),
-        GameObjectType::RowPipe,
-        c,
-    )).id();
-    let pipe_sprites:Vec<Entity> = pipe_sprite_info.into_iter().map(|simg| {
-        commands.spawn((simg.0, simg.1)).id()
-    } ).collect();
-
-    // add children to row
-    commands.entity(pipe_row_parent).add_children(&pipe_sprites);
-
-    pipe_row_parent
-}
-
 fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Entity {
     let topbot = commands.spawn((
         GameObjectType::Obstacle,
         Transform::from_xyz(x, 0., 0.),
     )).id();
-    // commands.spawn((
-    //     Transform::from_xyz(x, 0., 0.),
-    //     sprites.pipe_sprites.big_top.clone(),
-    // ));
-    // for i in 0..1 {
-    //     for j in 0..10 {
-    //         create_pipe_row(&mut commands, sprites, i as f32 * 70., j as f32*16.);
-    //     }
-    // }
     for i in 0..2 {
-        let pipe_end = create_pipe_end(&mut commands, sprites,
+        let pipe_end = create_pipe(&mut commands, sprites,
             if i == 0 { GameObjectType::TopPipe } else { GameObjectType::BotPipe }
         );
 
@@ -386,9 +292,11 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn spawn_pipes(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
+    let num_pipes = 3;
+
     let sprites = sprites.as_ref().unwrap();
-    for i in 2..5 {
-        let o = spawn_obstacle(&mut commands, sprites, (i*70) as f32);
+    for i in 0..num_pipes {
+        let o = spawn_obstacle(&mut commands, sprites, 100.+(i as f32/num_pipes as f32)*(agb::display::WIDTH+32) as f32);
     }
 }
 
@@ -397,12 +305,8 @@ fn spawn_player(mut commands: Commands,
     let sprites = sprites.as_ref().unwrap();
     let bird1 = commands.spawn((
         Bird { velocity: 0. },
-        Transform::from_xyz(100.,0.,0.),
+        Transform::from_xyz(40.,0.,0.),
         Player,
-        Jumps {
-            max: 2,
-            ..default()
-        },
     )).id();
     let csprites = vec![
         commands.spawn((
@@ -430,33 +334,14 @@ fn load_sprites(
         agb::include_aseprite!("./assets/big_sprite.aseprite");
 
     let bird_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("dir").sprite(0));
-    let pipe_top_left_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_top_left").sprite(0));
-    let pipe_top_right_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_top_right").sprite(0));
-    let pipe_left_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_left").sprite(0));
-    let pipe_right_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_right").sprite(0));
-    let pipe_center_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("pipe_center").sprite(0));
-
 
     let sprite_handle = sprite_handles.add(bird_vram);
-    let pipe_top_left_handle = sprite_handles.add(pipe_top_left_vram);
-    let pipe_top_right_handle = sprite_handles.add(pipe_top_right_vram);
-    let pipe_left_handle = sprite_handles.add(pipe_left_vram);
-    let pipe_right_handle = sprite_handles.add(pipe_right_vram);
-    let pipe_center_handle = sprite_handles.add(pipe_center_vram);
 
     let big_pipe_top_vram = sprite_loader.get_vram_sprite(FB_BIG_SPRITES.tags().get("pipe_top").sprite(0));
-    let big_pipe_body_vram = sprite_loader.get_vram_sprite(FB_BIG_SPRITES.tags().get("pipe_body").sprite(0));
     let big_pipe_top_handle = sprite_handles.add(big_pipe_top_vram);
-    let big_pipe_body_handle = sprite_handles.add(big_pipe_body_vram);
 
     let pipe_sprites = PipeSprites {
-        top_left: Sprite::new(pipe_top_left_handle),
-        top_right: Sprite::new(pipe_top_right_handle),
-        left: Sprite::new(pipe_left_handle),
-        right: Sprite::new(pipe_right_handle),
-        center: Sprite::new(pipe_center_handle),
         big_top: Sprite::new(big_pipe_top_handle),
-        big_body: Sprite::new(big_pipe_body_handle),
     };
 
     *sprites = Some(Sprites {
@@ -482,7 +367,6 @@ fn setup_level(
 
 fn update_bird(
     player: Single<(&mut Transform, &mut Bird), With<Player> >,
-    // player2: Single<(&mut Transform, &mut Bird2), Without<Bird> >,
     time: Res<Time>,
     gamepad: Single<&Gamepad>,
     game_manager: Res<GameManager>,
