@@ -59,6 +59,7 @@ use bevy::{
     state::app::StatesPlugin,
     time::TimePlugin,
 };
+use bevy_math::{Rect, Vec3, Vec2};
 use bevy_mod_gba::{AgbSoundPlugin, Sprite, SpriteHandles, Video, prelude::*};
 use log::info;
 
@@ -110,53 +111,6 @@ struct GameManager {
 #[derive(Component)]
 struct Bird {
     velocity: f32,
-}
-
-#[derive(Component)]
-struct Canvas {
-    w: f32,
-    h: f32,
-}
-
-impl Canvas {
-    fn size_to_tuple(size: &agb::display::object::Size) -> (f32,f32) {
-        match size {
-            agb::display::object::Size::S8x8 => (8., 8.),
-            agb::display::object::Size::S16x16 => (16., 16.),
-            agb::display::object::Size::S32x32 => (32., 32.),
-            agb::display::object::Size::S64x64 => (64., 64.),
-
-            agb::display::object::Size::S16x8 => (16., 8.),
-            agb::display::object::Size::S32x8 => (32., 8.),
-            agb::display::object::Size::S32x16 => (32., 16.),
-            agb::display::object::Size::S64x32 => (64., 32.),
-
-            agb::display::object::Size::S8x16 => (8., 16.),
-            agb::display::object::Size::S8x32 => (8., 32.),
-            agb::display::object::Size::S16x32 => (16., 32.),
-            agb::display::object::Size::S32x64 => (32., 64.),
-        }
-    }
-
-    fn new(sprites: &Vec<(Sprite, Transform)>) -> Self {
-        return Canvas::calc_size(sprites)
-    }
-
-    fn calc_size(sprite_imgs: &Vec<(Sprite, Transform)>) -> Self {
-        let (mut w, mut h) = (0., 0.);
-        for sprite_img in sprite_imgs {
-            let size = &sprite_img.0.handle.0.upgrade().unwrap().size();
-            let loc  = &sprite_img.1;
-            let (sprite_x, sprite_y) = Canvas::size_to_tuple(&size);
-            w = f32::max(w, sprite_x+loc.translation.x);
-            h = f32::max(h, sprite_y+loc.translation.y);
-        }
-        info!("{} {}", w,h);
-        Self {
-            w,
-            h,
-        }
-    }
 }
 
 /// Main entry point.
@@ -248,21 +202,17 @@ fn default_pipe(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
         ]
 }
 
-fn update_pipe_height(mut commands: Commands,
-                      q: Query<(&mut Canvas, &mut Children)>,) {
+fn update_pipe_height(mut commands: Commands) {
     // GameObjectType::Obstacle
 }
 
 fn create_pipe(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjectType) -> Entity {
     let mut pipe_sprite_info = default_pipe(sprites);
     pipe_sprite_info[1].0.vertical_flipped = true;
-    let c = Canvas::new(&pipe_sprite_info);
-    // c.v_needs_flip = top_or_bot == GameObjectType::TopPipe;
     let y = if top_or_bot == GameObjectType::TopPipe { -64. } else { agb::display::HEIGHT as f32 - 64. };
     let pipe_parent = commands.spawn((
         Transform::from_xyz(0., y, 0.),
         top_or_bot,
-        c,
     )).id();
     let pipe_sprites:Vec<Entity> = pipe_sprite_info.into_iter().map(|simg| {
         commands.spawn((simg.0, simg.1)).id()
@@ -274,19 +224,19 @@ fn create_pipe(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjec
 }
 
 fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Entity {
-    let topbot = commands.spawn((
+    let obstacle_obj = commands.spawn((
         GameObjectType::Obstacle,
         Transform::from_xyz(x, 0., 0.),
     )).id();
-    for i in 0..2 {
-        let pipe_end = create_pipe(&mut commands, sprites,
-            if i == 0 { GameObjectType::TopPipe } else { GameObjectType::BotPipe }
-        );
 
-        // add pipe to obstacle
-        commands.entity(topbot).add_children(&[pipe_end]);
-    }
-    topbot
+    let parts = vec![
+        create_pipe(&mut commands, sprites, GameObjectType::TopPipe),
+        create_pipe(&mut commands, sprites, GameObjectType::BotPipe),
+    ];
+
+    // add pipe to obstacle
+    commands.entity(obstacle_obj).add_children(&parts);
+    obstacle_obj
 }
 
 // ideally there should be some kind of update function that dynamically
@@ -305,7 +255,7 @@ fn spawn_player(mut commands: Commands,
     let sprites = sprites.as_ref().unwrap();
     let bird1 = commands.spawn((
         Bird { velocity: 0. },
-        Transform::from_xyz(40.,0.,0.),
+        Transform::from_xyz(40.,40.,0.),
         Player,
     )).id();
     let csprites = vec![
@@ -364,6 +314,11 @@ fn setup_level(
                                      agb::display::HEIGHT as f32),
     });
 }
+fn collision_check(
+    player: Single<(&mut Transform, &mut Bird), With<Player> >,
+) {
+
+}
 
 fn update_bird(
     player: Single<(&mut Transform, &mut Bird), With<Player> >,
@@ -377,29 +332,28 @@ fn update_bird(
     }
     bird.velocity -= time.delta_secs() * GRAVITY;
     transform.translation.y -= bird.velocity * time.delta_secs();
-
-    let mut dead = false;
-    if transform.translation.y >= game_manager.window_dimensions.y {
-        dead = true;
-    }
-    // info!("dead: {}", dead);
-    // transform.rotation = Quat::from_axis_angle(
-    //     Vec3::Z,
-    //     f32::clamp(bird.velocity / VELOCITY_TO_ROTATION_RATIO, -90., 90.).to_radians(),
-    // );
-    if dead {
-        transform.translation.y = game_manager.window_dimensions.y/2.;
-        bird.velocity = 0.;
-        // for (_pipe_transform, entity) in obstacle_query.iter_mut() {
-        //     commands.entity(entity).despawn();
-        // }
-        // let mut rand = rng();
-        // spawn_obstacles(
-        //     &mut commands,
-        //     &mut rand,
-        //     game_manager.window_dimensions.x,
-        //     &game_manager.pipe_image,
-        // );
-    }
+    // let mut dead = false;
+    // if transform.translation.y >= game_manager.window_dimensions.y {
+    //     dead = true;
+    // }
+    // // info!("dead: {}", dead);
+    // // transform.rotation = Quat::from_axis_angle(
+    // //     Vec3::Z,
+    // //     f32::clamp(bird.velocity / VELOCITY_TO_ROTATION_RATIO, -90., 90.).to_radians(),
+    // // );
+    // if dead {
+    //     transform.translation.y = game_manager.window_dimensions.y/2.;
+    //     bird.velocity = 0.;
+    //     // for (_pipe_transform, entity) in obstacle_query.iter_mut() {
+    //     //     commands.entity(entity).despawn();
+    //     // }
+    //     // let mut rand = rng();
+    //     // spawn_obstacles(
+    //     //     &mut commands,
+    //     //     &mut rand,
+    //     //     game_manager.window_dimensions.x,
+    //     //     &game_manager.pipe_image,
+    //     // );
+    // }
 
 }
