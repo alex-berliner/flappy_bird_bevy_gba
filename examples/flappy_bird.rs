@@ -1,3 +1,7 @@
+/*
+TODO: fn update_reset_check() finish this to update pipe locations and height
+*/
+
 //! An example game written in the Bevy game engine and using the [`agb`] crate to allow running it
 //! on the GameBoy Advance.
 
@@ -37,7 +41,7 @@ const FLAP_FORCE: f32 = 500./10.;
 const GRAVITY: f32 = 2000./10.;
 const _VELOCITY_TO_ROTATION_RATIO: f32 = 7.5;
 //OBSTACLE
-const _OBSTACLE_AMOUNT: i32 = 5;
+const OBSTACLE_AMOUNT: i32 = 3;
 const _OBSTACLE_WIDTH: f32 = 32.;
 const _OBSTACLE_HEIGHT: f32 = 144.;
 const _OBSTACLE_VERTICAL_OFFSET: f32 = 30.;
@@ -48,7 +52,7 @@ const _OBSTACLE_MIDPOINT : f32 =  _OBSTACLE_HEIGHT / 2. + _OBSTACLE_GAP_SIZE;
 
 #[derive(Component, PartialEq)]
 enum GameObjectType {
-    Bird,
+    Player,
     Obstacle,
     TopPipe,
     BotPipe,
@@ -64,12 +68,6 @@ struct Pipe;
 #[derive(Component)]
 struct PipePart;
 
-#[derive(Component)]
-#[require(Transform)]
-struct Player {
-    dead: bool,
-}
-
 struct PipeSprites {
     big_top: Sprite,
 }
@@ -79,15 +77,11 @@ struct Sprites {
     pipe_sprites: PipeSprites,
 }
 
-// one time information handle
-#[derive(Resource)]
-struct GameManager {
-    window_dimensions: Vec2,
-}
-
-#[derive(Component)]
-struct Bird {
+#[derive(Component, Debug)]
+struct Player {
     velocity: f32,
+    dead: bool,
+    paused: bool,
 }
 
 #[derive(Resource)]
@@ -128,13 +122,14 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, (init_setup_video, init_load_sprites).chain());
     app.add_systems(Startup, init_spawn_player.after(init_load_sprites));
     app.add_systems(Startup, init_spawn_pipes.after(init_load_sprites));
-
     app.add_systems(Startup, init_setup_level);
     app.add_systems(Startup, init_timer);
+
     app.add_systems(FixedUpdate, (
         update_bird.in_set(TransformSystem::TransformPropagate),
         update_pipe_move.in_set(TransformSystem::TransformPropagate),
         update_collision_check,
+        update_reset_check,
         update_timer_tick,
     ));
 
@@ -189,10 +184,6 @@ fn init_timer(mut commands: Commands) {
 fn init_setup_level(
     mut commands: Commands,
 ) {
-    commands.insert_resource(GameManager {
-        window_dimensions: Vec2::new(agb::display::WIDTH as f32,
-                                     agb::display::HEIGHT as f32),
-    });
 }
 
 fn get_default_pipe_sprites(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
@@ -244,11 +235,9 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
 // ideally there should be some kind of update function that dynamically
 // adds and removes children from these pipes based on their height
 fn init_spawn_pipes(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
-    let num_pipes = 3;
-
     let sprites = sprites.as_ref().unwrap();
-    for i in 0..num_pipes {
-        spawn_obstacle(&mut commands, sprites, 100.+(i as f32/num_pipes as f32)*(agb::display::WIDTH+32) as f32);
+    for i in 0..OBSTACLE_AMOUNT {
+        spawn_obstacle(&mut commands, sprites, 100.+(i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32);
     }
 }
 
@@ -256,9 +245,8 @@ fn init_spawn_player(mut commands: Commands,
                 sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     let bird1 = commands.spawn((
-        Bird { velocity: 0. },
+        Player { velocity: 0., dead: false, paused: true },
         Transform::from_xyz(40.,40.,0.),
-        Player { dead: false, },
     )).id();
     let csprites = vec![
         commands.spawn((
@@ -274,9 +262,10 @@ fn update_timer_tick(mut timer: ResMut<GameTimer>) {
 }
 
 fn update_pipe_move(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
+                    player: Single<&Player>,
                     timer: Res<GameTimer>,
 ) {
-    if timer.frame_tick % 3 == 0 {
+    if !player.paused && timer.frame_tick % 3 == 0 {
         for (mut transform, objtype) in pipes.iter_mut() {
             if objtype.as_ref() == &GameObjectType::Obstacle {
                 transform.translation.x -= 1.;
@@ -295,37 +284,77 @@ fn rect_collides(rect_a: &Rect, rect_b: &Rect) -> bool {
 }
 
 fn update_collision_check(
-    q_player: Single<&mut Transform, With<Player> >,
+    q_player: Single<(&Transform, &mut Player)>,
     q_children: Query<&mut GlobalTransform, (With<PipePart>, Without<Player>) >,
 ) {
-    let bird_loc = q_player.into_inner().translation;
+    let (transform, mut bird) = q_player.into_inner();
+    let bird_loc = transform.translation;
     let bird_box = Rect{
         min:Vec2 { x: bird_loc.x, y: bird_loc.y },
         max:Vec2 { x: bird_loc.x+8., y: bird_loc.y+8. },
     };
     for transform in q_children {
-        // info!("check");
         let loc = transform.translation();
-        // info!("{:?}", loc);
         let pipe_box = Rect {
             min: Vec2 { x: loc.x, y: loc.y },
             max: Vec2 { x: loc.x + 32., y: loc.y + 64. },
         };
         if rect_collides(&bird_box, &pipe_box) {
-        //     info!("ding!");
+            bird.dead = true;
         }
     }
 }
 
 fn update_bird(
-    player: Single<(&mut Transform, &mut Bird), With<Player> >,
+    bird: Single<(&mut Transform, &mut Player)>,
     time: Res<Time>,
     gamepad: Single<&Gamepad>,
 ) {
-    let (mut transform, mut bird) = player.into_inner();
+    let (mut transform, mut bird) = bird.into_inner();
     if gamepad.pressed(GamepadButton::DPadUp) {
+        bird.paused = false;
         bird.velocity = FLAP_FORCE;
     }
-    bird.velocity -= time.delta_secs() * GRAVITY;
-    transform.translation.y -= bird.velocity * time.delta_secs();
+
+    if !bird.paused {
+        bird.velocity -= time.delta_secs() * GRAVITY;
+        transform.translation.y -= bird.velocity * time.delta_secs();
+    }
+}
+
+fn reset_player(transform: &mut Transform, bird: &mut Player) {
+    info!("reset");
+    transform.translation.x = 40.;
+    transform.translation.y = 40.;
+    bird.dead = false;
+    bird.velocity = 0.;
+}
+
+fn update_reset_check(
+    mut s_player: Query<(&mut Transform, &mut Player), (With<Player>, Without<Obstacle>, Without<Pipe>, Without<PipePart>)>,
+    mut q_obstacles: Query<(&Obstacle, &mut Transform)>,
+    // Q1: Get the list of Pipe children from the Obstacle parents
+    q_obstacle_children: Query<&Children, (With<Obstacle>, Without<Pipe>, Without<PipePart>) >,
+    // Q2: Get the list of PipePart children from the Pipe entities
+    q_pipe_children: Query<&Children, (With<Pipe>, Without<Obstacle>, Without<PipePart>) >,
+    // Q3: Get MUTABLE access to the Transform of the PipePart entities
+    mut q_pipe_part_transforms: Query<&mut Transform, (With<PipePart>, Without<Obstacle>, Without<Pipe>) >,
+) {
+    let Ok((mut t, mut p)) = s_player.single_mut() else { return; };
+
+    if p.dead {
+        p.paused = true;
+        reset_player(t.as_mut(), p.as_mut());
+        for (i, (_, mut t)) in q_obstacles.iter_mut().enumerate() {
+            t.translation.x = 100.+(i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32;
+        }
+        // Iterate through all Obstacle parents
+        // for obstacle_children in q_obstacle_children.iter() {
+        //     reset_obstacle_children(
+        //         obstacle_children,
+        //         &q_pipe_children,        // Read-only query for the next level's children
+        //         &mut q_pipe_part_transforms, // Mutable query for the final component
+        //     );
+        // }
+    }
 }
