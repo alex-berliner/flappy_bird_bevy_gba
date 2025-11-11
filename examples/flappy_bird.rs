@@ -87,6 +87,15 @@ enum GameObjectType {
 }
 
 #[derive(Component)]
+struct Obstacle;
+
+#[derive(Component)]
+struct Pipe;
+
+#[derive(Component)]
+struct PipePart;
+
+#[derive(Component)]
 #[require(Gravity, Transform)]
 struct Player;
 
@@ -151,9 +160,10 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, timer_init);
     app.add_systems(Startup, update_pipe_height);
     app.add_systems(FixedUpdate, (
-            update_bird.in_set(TransformSystem::TransformPropagate),
-            pipe_update.in_set(TransformSystem::TransformPropagate),
-            timer_tick,
+        update_bird.in_set(TransformSystem::TransformPropagate),
+        pipe_move.in_set(TransformSystem::TransformPropagate),
+        collision_check,
+        timer_tick,
     ));
 
     app.run();
@@ -166,7 +176,7 @@ make a sprite container that has hor and vert reversal
 new component that holds information about sprite location and attaches the
 sprites to the
 */
-fn pipe_update(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
+fn pipe_move(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
                timer: Res<GameTimer>,
 ) {
     if timer.frame_tick % 3 == 0 {
@@ -176,7 +186,6 @@ fn pipe_update(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
                 if transform.translation.x < -32. {
                     transform.translation.x = agb::display::WIDTH as f32;
                 }
-                info!("{}", transform.translation.x)
             }
         }
     }
@@ -213,9 +222,14 @@ fn create_pipe(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjec
     let pipe_parent = commands.spawn((
         Transform::from_xyz(0., y, 0.),
         top_or_bot,
+        Pipe {},
     )).id();
     let pipe_sprites:Vec<Entity> = pipe_sprite_info.into_iter().map(|simg| {
-        commands.spawn((simg.0, simg.1)).id()
+        commands.spawn((
+            simg.0,
+            simg.1,
+            PipePart {},
+        )).id()
     } ).collect();
     // add children to pipe
     commands.entity(pipe_parent).add_children(&pipe_sprites);
@@ -227,6 +241,7 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
     let obstacle_obj = commands.spawn((
         GameObjectType::Obstacle,
         Transform::from_xyz(x, 0., 0.),
+        Obstacle {},
     )).id();
 
     let parts = vec![
@@ -314,10 +329,34 @@ fn setup_level(
                                      agb::display::HEIGHT as f32),
     });
 }
-fn collision_check(
-    player: Single<(&mut Transform, &mut Bird), With<Player> >,
-) {
 
+fn rect_collides(rect_a: &Rect, rect_b: &Rect) -> bool {
+    let no_overlap_x = rect_a.max.x < rect_b.min.x || rect_a.min.x > rect_b.max.x;
+    let no_overlap_y = rect_a.max.y < rect_b.min.y || rect_a.min.y > rect_b.max.y;
+    !(no_overlap_x || no_overlap_y)
+}
+
+fn collision_check(
+    q_player: Single<&mut Transform, With<Player> >,
+    q_children: Query<&mut GlobalTransform, (With<PipePart>, Without<Player>) >,
+) {
+    let bird_loc = q_player.into_inner().translation;
+    let bird_box = Rect{
+        min:Vec2 { x: bird_loc.x, y: bird_loc.y },
+        max:Vec2 { x: bird_loc.x+8., y: bird_loc.y+8. },
+    };
+    for transform in q_children {
+        // info!("check");
+        let loc = transform.translation();
+        // info!("{:?}", loc);
+        let pipe_box = Rect {
+            min: Vec2 { x: loc.x, y: loc.y },
+            max: Vec2 { x: loc.x + 32., y: loc.y + 64. },
+        };
+        if rect_collides(&bird_box, &pipe_box) {
+        //     info!("ding!");
+        }
+    }
 }
 
 fn update_bird(
