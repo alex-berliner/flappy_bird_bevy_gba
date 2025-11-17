@@ -19,7 +19,8 @@ TODO: fn update_reset_check() finish this to update pipe locations and height
 extern crate alloc;
 
 use agb::{
-    display::{object::SpriteLoader, palette16::Palette16},
+    display::{HEIGHT, object::SpriteLoader, palette16::Palette16},
+    rng::*,
 };
 use bevy::{
     app::PanicHandlerPlugin,
@@ -72,8 +73,14 @@ struct PipeSprites {
     big_top: Sprite,
 }
 
+struct PlayerSprites {
+    idle: Sprite,
+    flap: Sprite,
+}
+
 struct Sprites {
     player: Sprite,
+    player_sprites: PlayerSprites,
     pipe_sprites: PipeSprites,
 }
 
@@ -122,11 +129,10 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, (init_setup_video, init_load_sprites).chain());
     app.add_systems(Startup, init_spawn_player.after(init_load_sprites));
     app.add_systems(Startup, init_spawn_pipes.after(init_load_sprites));
-    app.add_systems(Startup, init_setup_level);
     app.add_systems(Startup, init_timer);
 
     app.add_systems(FixedUpdate, (
-        update_bird.in_set(TransformSystem::TransformPropagate),
+        update_bird_move.in_set(TransformSystem::TransformPropagate),
         update_pipe_move.in_set(TransformSystem::TransformPropagate),
         update_collision_check,
         update_reset_check,
@@ -154,20 +160,24 @@ fn init_load_sprites(
     static FB_BIG_SPRITES: &agb::display::object::Graphics =
         agb::include_aseprite!("./assets/big_sprite.aseprite");
 
-    let bird_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("dir").sprite(0));
+    let bird_idle_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("bird_idle").sprite(0));
+    let bird_flap_vram = sprite_loader.get_vram_sprite(FB_SPRITES.tags().get("bird_flap").sprite(0));
 
-    let sprite_handle = sprite_handles.add(bird_vram);
+    let bird_idle_handle = sprite_handles.add(bird_idle_vram);
+    let bird_flap_handle = sprite_handles.add(bird_flap_vram);
 
     let big_pipe_top_vram = sprite_loader.get_vram_sprite(FB_BIG_SPRITES.tags().get("pipe_top").sprite(0));
     let big_pipe_top_handle = sprite_handles.add(big_pipe_top_vram);
 
-    let pipe_sprites = PipeSprites {
-        big_top: Sprite::new(big_pipe_top_handle),
-    };
-
     *sprites = Some(Sprites {
-        player: Sprite::new(sprite_handle),
-        pipe_sprites: pipe_sprites,
+        player_sprites: PlayerSprites {
+            idle: Sprite::new(bird_idle_handle.clone()),
+            flap: Sprite::new(bird_flap_handle),
+        },
+        player: Sprite::new(bird_idle_handle.clone()),
+        pipe_sprites: PipeSprites {
+            big_top: Sprite::new(big_pipe_top_handle),
+        },
     });
 }
 
@@ -177,13 +187,18 @@ fn init_setup_video(mut video: ResMut<Video>) {
     vram.set_background_palettes(&[Palette16::new([0xA5A5; 16])]);
 }
 
-fn init_timer(mut commands: Commands) {
-    commands.insert_resource(GameTimer { frame_tick: 0 } );
+#[derive(Resource)]
+struct BevyRNG {
+    rng: RandomNumberGenerator,
 }
 
-fn init_setup_level(
-    mut commands: Commands,
-) {
+fn init_timer(mut commands: Commands) {
+    commands.insert_resource(GameTimer { frame_tick: 0 } );
+    commands.insert_resource(
+        BevyRNG {
+            rng: RandomNumberGenerator::new()
+        }
+    );
 }
 
 fn get_default_pipe_sprites(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
@@ -237,7 +252,7 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
 fn init_spawn_pipes(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     for i in 0..OBSTACLE_AMOUNT {
-        spawn_obstacle(&mut commands, sprites, 100.+(i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32);
+        spawn_obstacle(&mut commands, sprites, 100. + (i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32);
     }
 }
 
@@ -247,14 +262,8 @@ fn init_spawn_player(mut commands: Commands,
     let bird1 = commands.spawn((
         Player { velocity: 0., dead: false, paused: true },
         Transform::from_xyz(40.,40.,0.),
+        sprites.player.clone(),
     )).id();
-    let csprites = vec![
-        commands.spawn((
-            sprites.player.clone(),
-            Transform::from_xyz(0.,0.,0.)
-        )).id(),
-    ];
-    commands.entity(bird1).add_children(&csprites);
 }
 
 fn update_timer_tick(mut timer: ResMut<GameTimer>) {
@@ -303,9 +312,12 @@ fn update_collision_check(
             bird.dead = true;
         }
     }
+    if bird_loc.y < 0. || bird_loc.y-8. > HEIGHT as f32 {
+        bird.dead = true;
+    }
 }
 
-fn update_bird(
+fn update_bird_move(
     bird: Single<(&mut Transform, &mut Player)>,
     time: Res<Time>,
     gamepad: Single<&Gamepad>,
@@ -322,6 +334,14 @@ fn update_bird(
     }
 }
 
+fn update_bird_img(bird: Single<(&mut Player, &mut Sprite)>,
+                    sprites: NonSend<Option<Sprites>>) {
+    let (mut player, mut sprite) = bird.into_inner();
+    // sprites: NonSend<Option<Sprites>>) {
+    // sprites.player.clone(),
+    // sprite.
+}
+
 fn reset_player(transform: &mut Transform, bird: &mut Player) {
     info!("reset");
     transform.translation.x = 40.;
@@ -333,12 +353,7 @@ fn reset_player(transform: &mut Transform, bird: &mut Player) {
 fn update_reset_check(
     mut s_player: Query<(&mut Transform, &mut Player), (With<Player>, Without<Obstacle>, Without<Pipe>, Without<PipePart>)>,
     mut q_obstacles: Query<(&Obstacle, &mut Transform)>,
-    // Q1: Get the list of Pipe children from the Obstacle parents
-    q_obstacle_children: Query<&Children, (With<Obstacle>, Without<Pipe>, Without<PipePart>) >,
-    // Q2: Get the list of PipePart children from the Pipe entities
-    q_pipe_children: Query<&Children, (With<Pipe>, Without<Obstacle>, Without<PipePart>) >,
-    // Q3: Get MUTABLE access to the Transform of the PipePart entities
-    mut q_pipe_part_transforms: Query<&mut Transform, (With<PipePart>, Without<Obstacle>, Without<Pipe>) >,
+    mut rm_rng: ResMut<BevyRNG>,
 ) {
     let Ok((mut t, mut p)) = s_player.single_mut() else { return; };
 
@@ -347,14 +362,9 @@ fn update_reset_check(
         reset_player(t.as_mut(), p.as_mut());
         for (i, (_, mut t)) in q_obstacles.iter_mut().enumerate() {
             t.translation.x = 100.+(i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32;
+            let rng = &mut rm_rng.rng;
+            let z = (rng.r#gen() as i8)/4;
+            t.translation.y = z as f32;
         }
-        // Iterate through all Obstacle parents
-        // for obstacle_children in q_obstacle_children.iter() {
-        //     reset_obstacle_children(
-        //         obstacle_children,
-        //         &q_pipe_children,        // Read-only query for the next level's children
-        //         &mut q_pipe_part_transforms, // Mutable query for the final component
-        //     );
-        // }
     }
 }
