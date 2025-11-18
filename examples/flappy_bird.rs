@@ -341,6 +341,12 @@ fn reset_player(transform: &mut Transform, bird: &mut Player) {
     bird.velocity = 0.;
 }
 
+fn randomize_pipe_height(rm_rng: &mut BevyRNG, t: &mut Transform) {
+    let rng = &mut rm_rng.rng;
+    let z = (rng.r#gen() as i8)/4;
+    t.translation.y = z as f32;
+}
+
 fn update_reset_check(
     mut s_player: Query<(&mut Transform, &mut Player), (With<Player>, Without<Obstacle>, Without<Pipe>, Without<PipePart>)>,
     mut q_obstacles: Query<(&Obstacle, &mut Transform)>,
@@ -352,10 +358,9 @@ fn update_reset_check(
         p.paused = true;
         reset_player(t.as_mut(), p.as_mut());
         for (i, (_, mut t)) in q_obstacles.iter_mut().enumerate() {
+            // randomize_pipe_height
             t.translation.x = 100.+(i as f32/OBSTACLE_AMOUNT as f32)*(agb::display::WIDTH+32) as f32;
-            let rng = &mut rm_rng.rng;
-            let z = (rng.r#gen() as i8)/4;
-            t.translation.y = z as f32;
+            randomize_pipe_height(&mut rm_rng, &mut t);
         }
     }
 }
