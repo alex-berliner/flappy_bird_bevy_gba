@@ -40,16 +40,7 @@ use log::info;
 //BIRD
 const FLAP_FORCE: f32 = 500./10.;
 const GRAVITY: f32 = 2000./10.;
-const _VELOCITY_TO_ROTATION_RATIO: f32 = 7.5;
-//OBSTACLE
 const OBSTACLE_AMOUNT: i32 = 3;
-const _OBSTACLE_WIDTH: f32 = 32.;
-const _OBSTACLE_HEIGHT: f32 = 144.;
-const _OBSTACLE_VERTICAL_OFFSET: f32 = 30.;
-const _OBSTACLE_GAP_SIZE: f32 = 40.;
-const _OBSTACLE_SPACING: f32 = 60.;
-const _OBSTACLE_SCROLL_SPEED: f32 = 150.;
-const _OBSTACLE_MIDPOINT : f32 =  _OBSTACLE_HEIGHT / 2. + _OBSTACLE_GAP_SIZE;
 
 #[derive(Component, PartialEq)]
 enum GameObjectType {
