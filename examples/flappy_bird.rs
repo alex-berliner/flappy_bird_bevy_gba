@@ -1,6 +1,5 @@
-/*
-TODO: fn update_reset_check() finish this to update pipe locations and height
-*/
+// useful idea: transform position extension that keeps sprites at the visibility
+// border but maintains a global position
 
 //! An example game written in the Bevy game engine and using the [`agb`] crate to allow running it
 //! on the GameBoy Advance.
@@ -123,6 +122,7 @@ pub extern "C" fn main() -> ! {
     app.add_systems(Startup, init_timer);
 
     app.add_systems(FixedUpdate, (
+        update_game_reset_check,
         update_bird_move.in_set(TransformSystem::TransformPropagate),
         update_pipe_move.in_set(TransformSystem::TransformPropagate),
         update_collision_check,
@@ -202,6 +202,8 @@ fn get_default_pipe_sprites(sprites: &Sprites) -> Vec<(Sprite, Transform)> {
 fn create_pipe(commands: &mut Commands, sprites: &Sprites, top_or_bot: GameObjectType) -> Entity {
     let mut pipe_sprite_info = get_default_pipe_sprites(sprites);
     pipe_sprite_info[1].0.vertical_flipped = true;
+    pipe_sprite_info[1].0.visible = false;
+    pipe_sprite_info[0].0.visible = false;
     let y = if top_or_bot == GameObjectType::TopPipe { -64. } else { agb::display::HEIGHT as f32 - 64. };
     let pipe_parent = commands.spawn((
         Transform::from_xyz(0., y, 0.),
@@ -238,8 +240,6 @@ fn spawn_obstacle(mut commands: &mut Commands, sprites: &Sprites, x: f32) -> Ent
     obstacle_obj
 }
 
-// ideally there should be some kind of update function that dynamically
-// adds and removes children from these pipes based on their height
 fn init_spawn_pipes(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
     for i in 0..OBSTACLE_AMOUNT {
@@ -250,7 +250,7 @@ fn init_spawn_pipes(mut commands: Commands, sprites: NonSend<Option<Sprites>>) {
 fn init_spawn_player(mut commands: Commands,
                 sprites: NonSend<Option<Sprites>>) {
     let sprites = sprites.as_ref().unwrap();
-    let bird1 = commands.spawn((
+    let _bird = commands.spawn((
         Player { velocity: 0., dead: false, paused: true },
         Transform::from_xyz(40.,40.,0.),
         sprites.player.clone(),
@@ -262,6 +262,7 @@ fn update_timer_tick(mut timer: ResMut<GameTimer>) {
 }
 
 fn update_pipe_move(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
+                    mut rm_rng: ResMut<BevyRNG>,
                     player: Single<&Player>,
                     timer: Res<GameTimer>,
 ) {
@@ -271,6 +272,7 @@ fn update_pipe_move(mut pipes: Query<(&mut Transform, &mut GameObjectType)>,
                 transform.translation.x -= 1.;
                 if transform.translation.x < -32. {
                     transform.translation.x = agb::display::WIDTH as f32;
+                    randomize_pipe_height(&mut rm_rng, &mut transform);
                 }
             }
         }
@@ -285,7 +287,7 @@ fn rect_collides(rect_a: &Rect, rect_b: &Rect) -> bool {
 
 fn update_collision_check(
     q_player: Single<(&Transform, &mut Player)>,
-    q_children: Query<&mut GlobalTransform, (With<PipePart>, Without<Player>) >,
+    q_pipepart_gt: Query<&mut GlobalTransform, (With<PipePart>, Without<Player>) >,
 ) {
     let (transform, mut bird) = q_player.into_inner();
     let bird_loc = transform.translation;
@@ -293,7 +295,7 @@ fn update_collision_check(
         min:Vec2 { x: bird_loc.x, y: bird_loc.y },
         max:Vec2 { x: bird_loc.x+8., y: bird_loc.y+8. },
     };
-    for transform in q_children {
+    for transform in q_pipepart_gt {
         let loc = transform.translation();
         let pipe_box = Rect {
             min: Vec2 { x: loc.x, y: loc.y },
@@ -315,7 +317,6 @@ fn update_bird_move(
 ) {
     let (mut transform, mut bird) = bird.into_inner();
     if gamepad.pressed(GamepadButton::DPadUp) {
-        bird.paused = false;
         bird.velocity = FLAP_FORCE;
     }
 
@@ -325,13 +326,29 @@ fn update_bird_move(
     }
 }
 
-fn update_bird_img(bird: Single<(&mut Player, &mut Sprite)>,
-                    sprites: NonSend<Option<Sprites>>) {
-    let (mut player, mut sprite) = bird.into_inner();
-    // sprites: NonSend<Option<Sprites>>) {
-    // sprites.player.clone(),
-    // sprite.
+fn update_game_reset_check(
+    bird: Single<(&mut Transform, &mut Player), (Without<Obstacle>, Without<PipePart>)>,
+    mut q_pipe_parts: Query<&mut Sprite, (Without<Obstacle>, With<PipePart>)>,
+    mut q_obstacle_transforms: Query<&mut Transform, (With<Obstacle>, Without<PipePart>)>,
+    mut rm_rng: ResMut<BevyRNG>,
+    s_gamepad: Single<&Gamepad, (Without<Obstacle>, Without<PipePart>)>,
+    r_timer: Res<GameTimer>,
+) {
+    let (mut transform, mut bird) = bird.into_inner();
+    if bird.paused && s_gamepad.pressed(GamepadButton::DPadUp) {
+        rm_rng.as_mut().rng = RandomNumberGenerator::new_with_seed([1,1,1,r_timer.frame_tick]);
+        for mut part in q_pipe_parts.iter_mut() {
+            part.as_mut().visible = true;
+        }
+        for mut t in q_obstacle_transforms.iter_mut() {
+            randomize_pipe_height(&mut rm_rng, &mut t);
+        }
+        bird.paused = false;
+    }
 }
+
+fn update_bird_img(bird: Single<(&mut Player, &mut Sprite)>,
+                    sprites: NonSend<Option<Sprites>>) { }
 
 fn reset_player(transform: &mut Transform, bird: &mut Player) {
     info!("reset");
@@ -349,6 +366,7 @@ fn randomize_pipe_height(rm_rng: &mut BevyRNG, t: &mut Transform) {
 
 fn update_reset_check(
     mut s_player: Query<(&mut Transform, &mut Player), (With<Player>, Without<Obstacle>, Without<Pipe>, Without<PipePart>)>,
+    mut q_pipe_parts: Query<&mut Sprite, (Without<Obstacle>, With<PipePart>)>,
     mut q_obstacles: Query<(&Obstacle, &mut Transform)>,
     mut rm_rng: ResMut<BevyRNG>,
 ) {
@@ -356,6 +374,9 @@ fn update_reset_check(
 
     if p.dead {
         p.paused = true;
+        for mut part in q_pipe_parts.iter_mut() {
+            part.as_mut().visible = false;
+        }
         reset_player(t.as_mut(), p.as_mut());
         for (i, (_, mut t)) in q_obstacles.iter_mut().enumerate() {
             // randomize_pipe_height
